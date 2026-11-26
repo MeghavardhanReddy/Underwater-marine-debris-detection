@@ -7,12 +7,10 @@ import {
   Workflow, 
   Database, 
   Sliders, 
-  Wifi, 
-  Cpu, 
-  ShieldCheck 
+  Wifi 
 } from 'lucide-react';
 
-export const NAV_ITEMS = [
+const NAV_ITEMS = [
   { id: 'overview', label: 'Overview', icon: LayoutGrid, tag: '00' },
   { id: 'analysis', label: 'Sonar Analysis', icon: Radar, tag: '01' },
   { id: 'results', label: 'Detection Results', icon: Crosshair, tag: '02' },

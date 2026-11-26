@@ -9,10 +9,6 @@ import {
   Maximize2, 
   Sliders, 
   AlertTriangle, 
-  Check, 
-  Layers, 
-  ShieldAlert, 
-  Compass, 
   Activity 
 } from 'lucide-react';
 import { renderSonarWaterfall } from '../utils/sonarCanvas';

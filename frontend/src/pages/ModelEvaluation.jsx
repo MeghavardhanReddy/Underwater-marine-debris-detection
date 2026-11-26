@@ -1,15 +1,5 @@
 import React, { useState } from 'react';
-import { 
-  LineChart, 
-  TrendingUp, 
-  ShieldCheck, 
-  AlertTriangle, 
-  Layers, 
-  HelpCircle, 
-  Activity, 
-  CheckCircle2, 
-  SlidersHorizontal 
-} from 'lucide-react';
+import { AlertTriangle, CheckCircle2 } from 'lucide-react';
 
 export default function ModelEvaluation() {
   const [evaluationMode, setEvaluationMode] = useState('benchmark'); // 'benchmark' | 'live'

@@ -3,12 +3,9 @@ import {
   X, 
   Camera, 
   User, 
-  Shield, 
-  Anchor, 
   Check, 
   RotateCcw, 
-  Upload, 
-  Sparkles 
+  Upload 
 } from 'lucide-react';
 
 const PRESET_AVATARS = [

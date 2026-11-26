@@ -1,19 +1,5 @@
 import React, { useState } from 'react';
-import { 
-  Workflow, 
-  Cpu, 
-  Layers, 
-  Activity, 
-  Cloud, 
-  ShieldCheck, 
-  UserCheck, 
-  RefreshCw, 
-  ArrowRight, 
-  Terminal, 
-  CheckCircle2, 
-  Sparkles, 
-  HelpCircle 
-} from 'lucide-react';
+import { Workflow, Cloud } from 'lucide-react';
 
 export default function SystemWorkflow() {
   const [activeNode, setActiveNode] = useState(null);

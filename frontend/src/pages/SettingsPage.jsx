@@ -1,12 +1,11 @@
 import React, { useState, useEffect } from 'react';
-import { Sliders, CheckCircle2, AlertCircle, RefreshCw, Server, Shield, Globe } from 'lucide-react';
+import { CheckCircle2, AlertCircle, RefreshCw, Server, Globe } from 'lucide-react';
 import { API_BASE_URL, checkBackendHealth } from '../services/api';
 
 export default function SettingsPage() {
   const [apiUrl, setApiUrl] = useState(API_BASE_URL);
   const [isChecking, setIsChecking] = useState(false);
   const [healthStatus, setHealthStatus] = useState(null);
-  const [mockModeActive, setMockModeActive] = useState(true);
 
   const testConnection = async () => {
     setIsChecking(true);
@@ -16,7 +15,15 @@ export default function SettingsPage() {
   };
 
   useEffect(() => {
-    testConnection();
+    let active = true;
+    checkBackendHealth().then((status) => {
+      if (active) {
+        setHealthStatus(status);
+      }
+    });
+    return () => {
+      active = false;
+    };
   }, []);
 
   return (

@@ -1,5 +1,5 @@
 import React from 'react';
-import { Database, ShieldAlert, CheckCircle2, Layers, AlertTriangle, FileCode } from 'lucide-react';
+import { ShieldAlert } from 'lucide-react';
 
 export default function DatasetInfo() {
   const classes = [

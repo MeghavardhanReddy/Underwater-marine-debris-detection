@@ -3,15 +3,8 @@ import {
   Radar, 
   Workflow, 
   Crosshair, 
-  LineChart, 
-  Database, 
-  ShieldCheck, 
   Users, 
-  CheckCircle2, 
-  ArrowRight, 
-  Activity, 
-  Compass, 
-  AlertCircle 
+  ArrowRight 
 } from 'lucide-react';
 
 export default function Overview({ setActiveTab }) {

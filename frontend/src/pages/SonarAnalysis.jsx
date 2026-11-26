@@ -1,43 +1,26 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { 
-  Upload, 
-  Image as ImageIcon, 
-  Sliders, 
   Play, 
   RefreshCw, 
   ShieldCheck, 
-  AlertTriangle, 
-  Layers, 
-  CheckCircle2, 
   FileUp, 
-  Eye, 
-  Clock, 
   Zap 
 } from 'lucide-react';
 import { renderSonarWaterfall } from '../utils/sonarCanvas';
-import { predictSonarImage, checkBackendHealth } from '../services/api';
+import { predictSonarImage } from '../services/api';
 
 export default function SonarAnalysis({ onInspectTarget }) {
   const [selectedFile, setSelectedFile] = useState(null);
-  const [filePreviewUrl, setFilePreviewUrl] = useState(null);
   const [isAnalyzing, setIsAnalyzing] = useState(false);
   const [analysisResult, setAnalysisResult] = useState(null);
   const [confidenceThreshold, setConfidenceThreshold] = useState(0.65);
   const [iouThreshold, setIouThreshold] = useState(0.50);
   const [applyClahe, setApplyClahe] = useState(true);
   const [applySlantRange, setApplySlantRange] = useState(true);
-  const [backendStatus, setBackendStatus] = useState({ online: false });
 
   const rawCanvasRef = useRef(null);
   const detectionCanvasRef = useRef(null);
   const fileInputRef = useRef(null);
-
-  // Check backend health on mount
-  useEffect(() => {
-    checkBackendHealth().then((res) => {
-      setBackendStatus(res);
-    });
-  }, []);
 
   // Handle file select
   const handleFileChange = (e) => {
@@ -49,8 +32,6 @@ export default function SonarAnalysis({ onInspectTarget }) {
 
   const processSelectedFile = (file) => {
     setSelectedFile(file);
-    const url = URL.createObjectURL(file);
-    setFilePreviewUrl(url);
     // Clear stale predictions
     setAnalysisResult(null);
   };
@@ -60,7 +41,6 @@ export default function SonarAnalysis({ onInspectTarget }) {
     // Simulated dummy file
     const sample = new File(['sonar-sample'], 'swath_sr_2024_098.png', { type: 'image/png' });
     setSelectedFile(sample);
-    setFilePreviewUrl(null); // will render via procedural canvas
     setAnalysisResult(null);
   };
 
