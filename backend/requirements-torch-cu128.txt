@@ -1,0 +1,4 @@
+# CUDA 12.8 PyTorch wheels verified in the Phase 8.10-8.16 D: environment.
+# Keep this file separate from normal PyPI packages.
+torch==2.11.0+cu128
+torchvision==0.26.0+cu128

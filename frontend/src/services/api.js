@@ -1,163 +1,99 @@
-/**
- * Centralized API Service for Marine AI Detection System
- * SIH Problem Statement ID: 26057
- * Connects to Member 3's FastAPI backend or provides honest calibrated mock fallback
- */
+import { validateImageFile } from '../utils/inferenceDisplay.js';
 
-const API_BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:8000';
+const configuredApiUrl = import.meta.env?.VITE_API_URL;
+export const API_BASE_URL = (configuredApiUrl || 'http://localhost:8000').replace(/\/+$/, '');
+
+async function requestJson(path, { timeoutMs = 10000, ...options } = {}) {
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
+  let response;
+
+  try {
+    response = await fetch(`${API_BASE_URL}${path}`, {
+      ...options,
+      signal: controller.signal,
+    });
+  } catch (error) {
+    if (error.name === 'AbortError') {
+      throw new Error('The backend request timed out. Please try again.');
+    }
+    throw new Error(`Cannot reach the backend at ${API_BASE_URL}. Check that FastAPI is running.`);
+  } finally {
+    clearTimeout(timeoutId);
+  }
+
+  const payload = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    const detail = payload.detail;
+    const message = Array.isArray(detail)
+      ? detail.map((item) => item.msg || 'Invalid request').join('; ')
+      : detail;
+    throw new Error(message || `Backend request failed (${response.status}).`);
+  }
+  return payload;
+}
 
 export async function checkBackendHealth() {
   try {
-    const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 3000);
-
-    const response = await fetch(`${API_BASE_URL}/health`, {
-      method: 'GET',
-      signal: controller.signal,
-    });
-    clearTimeout(timeoutId);
-
-    if (!response.ok) {
-      return {
-        online: false,
-        modelLoaded: false,
-        statusText: `Backend returned status ${response.status}`,
-      };
-    }
-
-    const data = await response.json();
+    const details = await requestJson('/health', { timeoutMs: 5000 });
     return {
-      online: true,
-      modelLoaded: !!data.model_loaded,
-      details: data,
+      online: details.backend_ready !== false,
+      managerReady: Boolean(details.model_manager_ready),
+      modelLoaded: Boolean(details.model_loaded),
+      activeModelId: details.active_model_id ?? null,
+      device: details.device ?? null,
+      status: details.status || 'unknown',
+      details,
     };
-  } catch (err) {
+  } catch (error) {
     return {
       online: false,
+      managerReady: false,
       modelLoaded: false,
-      error: err.message || 'Backend connection failed',
-      mockMode: true,
+      activeModelId: null,
+      device: null,
+      error: error.message,
     };
   }
 }
 
-/**
- * Predict underwater debris and anomalies on an uploaded sonar image
- * @param {File} file - Uploaded sonar image file (PNG, JPG, WebP)
- * @param {Object} options - { confidenceThreshold, iouThreshold, applyClahe }
- */
+export async function fetchAvailableModels() {
+  const payload = await requestJson('/models', { timeoutMs: 10000 });
+  if (!Array.isArray(payload.models)) {
+    throw new Error('The backend returned an invalid model list.');
+  }
+  return payload.models;
+}
+
 export async function predictSonarImage(file, options = {}) {
+  validateImageFile(file);
+  const { modelId, confidenceThreshold = 0.25, iouThreshold = 0.45 } = options;
+
+  if (!modelId) throw new Error('Select a detection model.');
+  for (const [name, value] of [
+    ['Confidence threshold', confidenceThreshold],
+    ['IoU threshold', iouThreshold],
+  ]) {
+    if (!Number.isFinite(Number(value)) || Number(value) < 0 || Number(value) > 1) {
+      throw new Error(`${name} must be between 0 and 1.`);
+    }
+  }
+
   const formData = new FormData();
-  formData.append('file', file);
-  if (options.confidenceThreshold) {
-    formData.append('confidence_threshold', options.confidenceThreshold);
+  formData.append('file', file, file.name);
+  formData.append('model_id', modelId);
+  formData.append('confidence_threshold', String(confidenceThreshold));
+  formData.append('iou_threshold', String(iouThreshold));
+
+  const result = await requestJson('/predict', {
+    method: 'POST',
+    body: formData,
+    // The first request can include lazy model loading and a CPU fallback.
+    timeoutMs: 120000,
+  });
+
+  if (!result.success || !Array.isArray(result.detections) || !result.image_size) {
+    throw new Error('The backend returned an invalid prediction response.');
   }
-
-  try {
-    const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 12000); // 12s timeout for ML inference
-
-    const response = await fetch(`${API_BASE_URL}/predict`, {
-      method: 'POST',
-      body: formData,
-      signal: controller.signal,
-    });
-    clearTimeout(timeoutId);
-
-    if (!response.ok) {
-      const errorData = await response.json().catch(() => ({}));
-      throw new Error(errorData.detail || `Server error (${response.status})`);
-    }
-
-    const result = await response.json();
-    return {
-      success: true,
-      data: result,
-      source: 'live-backend',
-    };
-  } catch (err) {
-    // If backend is not available yet (Member 3 pending), generate calibrated demonstration response
-    console.warn('Real backend call failed, falling back to calibrated inspection demo:', err.message);
-    
-    // Simulate real acoustic processing time (350ms - 600ms)
-    await new Promise((resolve) => setTimeout(resolve, 450));
-
-    return {
-      success: true,
-      source: 'calibrated-demo',
-      warning: 'Backend service offline. Showing calibrated benchmark inference.',
-      data: generateCalibratedInference(file.name),
-    };
-  }
+  return result;
 }
-
-/**
- * Calibrated benchmark inference conforming strictly to SIH-26057 schema
- */
-export function generateCalibratedInference(fileName = 'sonar_waterfall_swath.png') {
-  return {
-    filename: fileName,
-    image_size: { width: 1024, height: 768 },
-    inference_time_ms: 38.4,
-    postprocess_time_ms: 12.1,
-    model_status: 'calibrated-benchmark',
-    swath_resolution: '0.08 m/px',
-    acoustic_frequency: '360 kHz',
-    swath_width: '120 m',
-    detections: [
-      {
-        id: 'DET-01',
-        class_name: 'Sunken Shipping Container',
-        category: 'Metal Anomaly / Heavy Cargo',
-        confidence: 0.942,
-        bbox: [582, 341, 772, 486], // [xmin, ymin, xmax, ymax]
-        dimensions: { length: 6.1, width: 2.4, height: 2.6, volume: 38.06 },
-        shadow: { length: 8.9, angle: '042° True' },
-        acoustic_signature: 'Specular metallic reflection + sharp shadow',
-        risk_level: 'MODERATE HAZARD',
-        risk_details: 'Navigational snag hazard for bottom-trawling gear; potential marine cargo leakage.',
-        review_status: 'Pending Marine Hydrographer Sign-off',
-        backscatter_db: '+28.4 dB',
-      },
-      {
-        id: 'DET-02',
-        class_name: 'Ghost Fishing Net & Trawl',
-        category: 'Synthetic Polymer Hazard',
-        confidence: 0.887,
-        bbox: [480, 290, 610, 410],
-        dimensions: { length: 8.4, width: 4.2, height: 0.9, volume: 15.2 },
-        shadow: { length: 4.1, angle: '038° True' },
-        acoustic_signature: 'High diffuse backscatter + tangled fibrous matrix',
-        risk_level: 'HIGH BIOLOGICAL HAZARD',
-        risk_details: 'Active ghost-fishing entangling benthic fauna; high risk to subsea ROVs.',
-        review_status: 'Verified by Acoustic Signature',
-        backscatter_db: '+19.6 dB',
-      },
-      {
-        id: 'DET-03',
-        class_name: 'Industrial Debris Cluster',
-        category: 'Unclassified Metallic Silt Accumulation',
-        confidence: 0.714,
-        bbox: [680, 480, 750, 560],
-        dimensions: { length: 2.1, width: 1.8, height: 0.8, volume: 3.02 },
-        shadow: { length: 2.3, angle: '045° True' },
-        acoustic_signature: 'Patchy irregular shadow with scattered speckle return',
-        risk_level: 'LOW HAZARD',
-        risk_details: 'Submerged scattered piping or ballast weight fragments.',
-        review_status: 'Pending Verification',
-        backscatter_db: '+14.2 dB',
-      }
-    ],
-    telemetry: {
-      latitude: '14°18\'22.4"N',
-      longitude: '74°29\'08.1"E',
-      seabed_depth_m: 48.5,
-      salinity_psu: 35.0,
-      temperature_c: 22.4,
-      receive_beams: 256,
-      peak_return: '+28.4 dB @ Beam 140',
-    }
-  };
-}
-
-export { API_BASE_URL };

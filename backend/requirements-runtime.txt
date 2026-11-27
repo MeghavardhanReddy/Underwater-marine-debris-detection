@@ -1,0 +1,7 @@
+# Direct backend and AIML inference runtime dependencies.
+# Install after requirements-torch-cu128.txt on CUDA-enabled Windows systems.
+fastapi==0.162.0
+uvicorn==0.54.0
+python-multipart==0.0.33
+Pillow==13.0.0
+ultralytics==8.4.198

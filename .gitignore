@@ -1,10 +1,11 @@
-﻿# Python
+# Python
 __pycache__/
 *.py[cod]
 .venv/
 venv/
 env/
 .ipynb_checkpoints/
+.cache/
 
 # Secrets
 .env
@@ -44,9 +45,12 @@ outputs/
 .DS_Store
 Thumbs.db
 
-# Node
+# Node / Frontend
 node_modules/
 frontend/dist/
+frontend/.npm-cache/
+frontend/.phase5-incomplete/
+frontend/.phase5-staging/
 
 # Django
 backend/db.sqlite3

@@ -1,105 +1,18 @@
 import React from 'react';
-import { ShieldAlert } from 'lucide-react';
-
+import { Database } from 'lucide-react';
+const datasets = [
+  {model:'GhostVision Crab-Pot Detector',modelId:'crab_pot',dataset:'GhostVision',className:'Crab-Pot',classId:0,imageSize:512,sourceCount:'6,674 images reported by the source dataset README',splitMethod:'Processed train, validation, and test folders map to source train, valid, and test folders.',splits:[['Train','5,721'],['Validation','555'],['Test','398']]},
+  {model:'SubPipeMiniSSS Pipeline Detector',modelId:'pipeline',dataset:'SubPipeMiniSSS',className:'Pipeline',classId:0,imageSize:640,sourceCount:'Source archive: SubPipeMini2.zip; a separate raw-image total is not stated here.',splitMethod:'The converter assigns splits using an MD5 hash of each filename; this is not a survey-sequence or geographic split.',splits:[['Train','1,594'],['Validation','179'],['Test','185']]},
+];
 export default function DatasetInfo() {
-  const classes = [
-    { name: 'Sunken Containers', code: 'CLASS_01', type: 'Heavy Cargo / Anomaly', color: 'text-sonar-cyan', samples: 740 },
-    { name: 'Ghost Fishing Nets', code: 'CLASS_02', type: 'Synthetic Entanglement', color: 'text-sonar-teal', samples: 912 },
-    { name: 'Tires & Rubber', code: 'CLASS_03', type: 'Industrial Scrap', color: 'text-amber-400', samples: 515 },
-    { name: 'Pipelines & Cables', code: 'CLASS_04', type: 'Subsea Infrastructure', color: 'text-sky-400', samples: 390 },
-    { name: 'Natural Reef Outcrops', code: 'CLASS_05', type: 'Geological Baseline', color: 'text-emerald-400', samples: 650 },
-  ];
-
-  return (
-    <div className="space-y-4">
-      {/* Banner */}
-      <div className="hud-panel rounded-xl p-4 border border-sonar-border">
-        <div className="flex items-center gap-2 text-xs font-mono-data text-slate-400">
-          <span className="text-sonar-cyan font-bold">ACOUSTIC DATASET INVENTORY</span>
-          <span>//</span>
-          <span>SIDE-SCAN SONAR (SSS) BENCHMARK</span>
-        </div>
-        <h1 className="font-tech text-xl md:text-2xl font-bold text-white tracking-wide mt-1">
-          Dataset Specifications & Hydrographic Ground Truth
-        </h1>
-        <p className="text-xs text-slate-300 max-w-3xl font-sans mt-0.5">
-          Per SIH 26057 requirements, all training datasets must derive from authentic side-scan sonar transducers. Standard optical RGB photographs of marine debris are non-equivalent and excluded from training.
-        </p>
-      </div>
-
-      {/* Dataset Metadata Grid */}
-      <div className="grid grid-cols-1 md:grid-cols-4 gap-3 text-xs font-mono-data">
-        <div className="hud-panel rounded-xl p-3.5 border border-sonar-border">
-          <div className="text-[10px] text-slate-400">TOTAL SONAR SWATHS</div>
-          <div className="text-2xl font-bold text-sonar-cyan mt-1">3,207</div>
-          <div className="text-[10px] text-slate-500 mt-0.5">Dual-frequency swaths</div>
-        </div>
-
-        <div className="hud-panel rounded-xl p-3.5 border border-sonar-border">
-          <div className="text-[10px] text-slate-400">TRANSDUCER FREQUENCIES</div>
-          <div className="text-2xl font-bold text-sonar-teal mt-1">360 / 900 kHz</div>
-          <div className="text-[10px] text-slate-500 mt-0.5">Dual-frequency sonar</div>
-        </div>
-
-        <div className="hud-panel rounded-xl p-3.5 border border-sonar-border">
-          <div className="text-[10px] text-slate-400">ANNOTATION FORMAT</div>
-          <div className="text-2xl font-bold text-amber-400 mt-1">YOLO BBox + Shadow</div>
-          <div className="text-[10px] text-slate-500 mt-0.5">2D Bounding Box + Vector</div>
-        </div>
-
-        <div className="hud-panel rounded-xl p-3.5 border border-sonar-border">
-          <div className="text-[10px] text-slate-400">DATA SPLIT RATIO</div>
-          <div className="text-2xl font-bold text-emerald-400 mt-1">70 / 15 / 15</div>
-          <div className="text-[10px] text-slate-500 mt-0.5">Survey-sequence separated</div>
-        </div>
-      </div>
-
-      {/* Class Distribution Table */}
-      <div className="hud-panel rounded-xl p-4 border border-sonar-border space-y-3">
-        <div className="flex items-center justify-between border-b border-sonar-border pb-2 text-xs font-tech font-bold text-white">
-          <span>TARGET CLASS INVENTORY & ANNOTATION POLICY</span>
-          <span className="text-[10px] font-mono-data text-sonar-cyan">5 Defined Classes</span>
-        </div>
-
-        <div className="overflow-x-auto">
-          <table className="w-full text-xs font-mono-data text-left">
-            <thead>
-              <tr className="text-slate-400 border-b border-slate-800 text-[10px]">
-                <th className="py-2">CLASS NAME</th>
-                <th className="py-2">IDENTIFIER</th>
-                <th className="py-2">DEBRIS CATEGORY</th>
-                <th className="py-2">ANNOTATED INSTANCES</th>
-                <th className="py-2 text-right">ACOUSTIC SIGNATURE</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-800/60">
-              {classes.map((c) => (
-                <tr key={c.code} className="hover:bg-slate-800/40 transition-colors">
-                  <td className={`py-2.5 font-bold ${c.color}`}>{c.name}</td>
-                  <td className="py-2.5 text-slate-400">{c.code}</td>
-                  <td className="py-2.5 text-slate-300">{c.type}</td>
-                  <td className="py-2.5 text-white font-semibold">{c.samples} samples</td>
-                  <td className="py-2.5 text-right text-[11px] text-slate-400">
-                    Specular return + elongated acoustic shadow
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </div>
-
-      {/* Dataset Leakage Avoidance Rule */}
-      <div className="p-4 rounded-xl hud-panel border border-sonar-border space-y-2">
-        <div className="flex items-center gap-2 text-xs font-tech font-bold text-amber-300">
-          <ShieldAlert className="w-4 h-4 text-amber-400" />
-          <span>DATA LEAKAGE MITIGATION POLICY</span>
-        </div>
-        <p className="text-xs text-slate-300 font-sans leading-relaxed">
-          Because side-scan sonar waterfall pings are captured consecutively along linear vessel survey tracks, randomly splitting individual pings between train and test causes severe spatial autocorrelation leakage.
-          All splits are strictly segregated by <strong>distinct geographic survey legs and seabed topography zones</strong>.
-        </p>
-      </div>
-    </div>
-  );
+  return <div className="space-y-4">
+    <div className="hud-panel rounded-xl p-4 border border-sonar-border"><div className="flex items-center gap-2 text-xs font-mono-data text-slate-400"><span className="text-sonar-cyan font-bold">DATASET AND MODEL INVENTORY</span><span>//</span><span>REGISTERED YOLO DETECTORS</span></div><h1 className="font-tech text-xl md:text-2xl font-bold text-white tracking-wide mt-1">Dataset Sources and Processed Splits</h1><p className="text-xs text-slate-300 max-w-3xl font-sans mt-0.5">Each model uses a separate dataset and one detection class. Counts below describe processed image splits; source archive totals are shown separately where documented.</p></div>
+    <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">{datasets.map(item=><section key={item.modelId} className="hud-panel rounded-xl p-4 border border-sonar-border space-y-4">
+      <div className="flex items-start gap-3"><Database className="w-5 h-5 text-sonar-cyan mt-0.5"/><div><h2 className="font-tech text-base font-bold text-white">{item.model}</h2><p className="text-[11px] font-mono-data text-slate-400 mt-1">Dataset: {item.dataset} · Model ID: {item.modelId}</p></div></div>
+      <dl className="grid grid-cols-2 gap-3 text-xs"><div className="rounded-lg bg-slate-950/60 p-3 border border-slate-800"><dt className="text-slate-500">Detection class</dt><dd className="text-white mt-1">{item.className} · class ID {item.classId}</dd></div><div className="rounded-lg bg-slate-950/60 p-3 border border-slate-800"><dt className="text-slate-500">Inference image size</dt><dd className="text-white mt-1">{item.imageSize} px</dd></div></dl>
+      <div className="text-xs"><h3 className="font-tech font-bold text-slate-200 mb-2">Processed split counts</h3><table className="w-full text-left font-mono-data"><thead><tr className="text-[10px] text-slate-500 border-b border-slate-800"><th className="py-2">SPLIT</th><th className="py-2 text-right">IMAGES AND LABEL FILES</th></tr></thead><tbody>{item.splits.map(([split,count])=><tr key={split} className="border-b border-slate-800/60"><td className="py-2 text-slate-300">{split}</td><td className="py-2 text-right text-white">{count} each</td></tr>)}</tbody></table></div>
+      <div className="rounded-lg bg-slate-950/60 border border-slate-800 p-3 text-[11px] text-slate-300 space-y-2"><p><span className="text-slate-500">Source:</span> {item.sourceCount}</p><p><span className="text-slate-500">Split method:</span> {item.splitMethod}</p></div>
+    </section>)}</div>
+    <p className="text-[11px] text-slate-500 px-1">These models detect bounding boxes for their listed classes. The application does not estimate physical object height or produce acoustic-shadow measurements.</p>
+  </div>;
 }
