@@ -1,0 +1,9 @@
+# Marine AI - Django REST Framework Backend Dependencies
+# SIH 26057: AI-Powered Underwater Marine Debris and Anomaly Detection System
+
+Django>=5.0.0,<7.0.0
+djangorestframework>=3.14.0
+django-cors-headers>=4.3.0
+Pillow>=10.0.0
+torch>=2.0.0
+ultralytics>=8.0.0
