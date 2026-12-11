@@ -44,6 +44,28 @@ GHOSTVISION_WEIGHT_CANDIDATES = [
 # Legacy candidate fallback alias
 WEIGHT_CANDIDATES = SUBPIPE_WEIGHT_CANDIDATES
 
+MODEL_SELECTION_ALIASES = {
+    "all": "all",
+    "subpipe": "subpipe",
+    "pipeline": "subpipe",
+    "ghostvision": "ghostvision",
+    "crab_pot": "ghostvision",
+}
+
+DEFAULT_CONFIDENCE_THRESHOLD = 0.25
+DEFAULT_IOU_THRESHOLD = 0.45
+
+
+def normalize_model_selection(value: Optional[str]) -> str:
+    """Normalize canonical model names and dataoftheprpject registry aliases."""
+    key = (value or "all").strip().lower()
+    if key not in MODEL_SELECTION_ALIASES:
+        raise ValueError(
+            f"Invalid model selection '{value}'. Allowed options are: "
+            "'all', 'subpipe', 'ghostvision' (aliases: 'pipeline', 'crab_pot')."
+        )
+    return MODEL_SELECTION_ALIASES[key]
+
 
 class MLService:
     def __init__(self):
@@ -132,6 +154,45 @@ class MLService:
         """Returns True if at least one detector is loaded with trained weights."""
         return self.subpipe_detector is not None or self.ghostvision_detector is not None
 
+    def get_models_catalog(self) -> List[Dict[str, Any]]:
+        """Returns structured metadata for all registered marine detection models."""
+        subpipe_ckpt = self.subpipe_model_path or next(
+            (p for p in SUBPIPE_WEIGHT_CANDIDATES if p.is_file()),
+            SUBPIPE_WEIGHT_CANDIDATES[0],
+        )
+        ghost_ckpt = self.ghostvision_model_path or next(
+            (p for p in GHOSTVISION_WEIGHT_CANDIDATES if p.is_file()),
+            GHOSTVISION_WEIGHT_CANDIDATES[0],
+        )
+        return [
+            {
+                "model_id": "subpipe",
+                "aliases": ["pipeline"],
+                "model_name": "SubPipeMiniSSS Pipeline Detector",
+                "dataset": "SubPipeMiniSSS",
+                "task": "detect",
+                "class_names": ["Pipeline"],
+                "global_class_id": 0,
+                "image_size": 640,
+                "checkpoint_available": subpipe_ckpt.is_file(),
+                "loaded": self.subpipe_detector is not None,
+                "checkpoint_path": str(subpipe_ckpt) if subpipe_ckpt.is_file() else None,
+            },
+            {
+                "model_id": "ghostvision",
+                "aliases": ["crab_pot"],
+                "model_name": "GhostVision Crab-Pot Detector",
+                "dataset": "GhostVision",
+                "task": "detect",
+                "class_names": ["Crab-Pot"],
+                "global_class_id": 1,
+                "image_size": 512,
+                "checkpoint_available": ghost_ckpt.is_file(),
+                "loaded": self.ghostvision_detector is not None,
+                "checkpoint_path": str(ghost_ckpt) if ghost_ckpt.is_file() else None,
+            },
+        ]
+
     def get_status(self) -> Dict[str, Any]:
         """Returns runtime health and integration status."""
         from .aiml_integration import get_aiml_integration_status
@@ -142,14 +203,18 @@ class MLService:
                 device = str(d.device)
                 break
 
+        catalog = self.get_models_catalog()
         return {
             "status": "online",
+            "backend_ready": True,
             "model_loaded": self.is_model_loaded(),
             "model_path": str(self.model_path) if self.model_path else None,
             "models": {
                 "subpipe": self.subpipe_detector is not None,
                 "ghostvision": self.ghostvision_detector is not None,
             },
+            "registered_model_count": len(catalog),
+            "available_model_count": sum(1 for item in catalog if item["checkpoint_available"]),
             "subpipe_model_path": str(self.subpipe_model_path) if self.subpipe_model_path else None,
             "ghostvision_model_path": str(self.ghostvision_model_path) if self.ghostvision_model_path else None,
             "ultralytics_available": self.ultralytics_available,
@@ -271,10 +336,9 @@ class MLService:
         """
         start_time = time.perf_counter()
         image_path = Path(image_path)
-        model = (model or "all").strip().lower()
-
-        if model not in ("all", "subpipe", "ghostvision"):
-            raise ValueError(f"Invalid model selection '{model}'. Allowed options are: 'all', 'subpipe', 'ghostvision'.")
+        model = normalize_model_selection(model)
+        resolved_conf = DEFAULT_CONFIDENCE_THRESHOLD if confidence_threshold is None else float(confidence_threshold)
+        resolved_iou = DEFAULT_IOU_THRESHOLD if iou_threshold is None else float(iou_threshold)
 
         # 1. Read real image dimensions with PIL
         with Image.open(image_path) as img:
@@ -313,10 +377,8 @@ class MLService:
                 if "subpipe" in requested_models:
                     if self.subpipe_detector is not None:
                         try:
-                            if confidence_threshold is not None:
-                                self.subpipe_detector.confidence_threshold = float(confidence_threshold)
-                            if iou_threshold is not None:
-                                self.subpipe_detector.iou_threshold = float(iou_threshold)
+                            self.subpipe_detector.confidence_threshold = resolved_conf
+                            self.subpipe_detector.iou_threshold = resolved_iou
 
                             subpipe_raw = self.subpipe_detector.predict(inference_image_path)
                             subpipe_dets = self.convert_detections(
@@ -339,10 +401,8 @@ class MLService:
                 if "ghostvision" in requested_models:
                     if self.ghostvision_detector is not None:
                         try:
-                            if confidence_threshold is not None:
-                                self.ghostvision_detector.confidence_threshold = float(confidence_threshold)
-                            if iou_threshold is not None:
-                                self.ghostvision_detector.iou_threshold = float(iou_threshold)
+                            self.ghostvision_detector.confidence_threshold = resolved_conf
+                            self.ghostvision_detector.iou_threshold = resolved_iou
 
                             ghost_raw = self.ghostvision_detector.predict(inference_image_path)
                             ghost_dets = self.convert_detections(

@@ -1302,6 +1302,98 @@ class Phase8BSettingsAndCLAHEIntegrationTests(APITestCase):
         item = DetectionItem.objects.get(id=sim_uuid)
         self.assertNotEqual(item.review_status, "Approved by Hydrographer")
 
+    def test_root_and_models_endpoints_expose_registry_metadata(self):
+        """Combined backend endpoints: GET / and GET /models report SubPipe (640px) and GhostVision (512px)."""
+        root_resp = self.client.get(reverse("api-root"))
+        self.assertEqual(root_resp.status_code, status.HTTP_200_OK)
+        self.assertEqual(root_resp.data.get("problem_statement"), "26057")
+        self.assertIn("models", root_resp.data.get("endpoints", {}))
+
+        models_resp = self.client.get(reverse("models-list"))
+        self.assertEqual(models_resp.status_code, status.HTTP_200_OK)
+        catalog = models_resp.data.get("models", [])
+        self.assertEqual(len(catalog), 2)
+        by_id = {m["model_id"]: m for m in catalog}
+        self.assertEqual(by_id["subpipe"]["image_size"], 640)
+        self.assertEqual(by_id["subpipe"]["class_names"], ["Pipeline"])
+        self.assertEqual(by_id["ghostvision"]["image_size"], 512)
+        self.assertEqual(by_id["ghostvision"]["class_names"], ["Crab-Pot"])
+
+    def test_model_id_aliases_and_bmp_upload_support(self):
+        """Support model_id aliases (pipeline/crab_pot) and BMP image uploads."""
+        mock_subpipe = MagicMock()
+        mock_subpipe.predict.return_value = []
+        mock_ghost = MagicMock()
+        mock_ghost.predict.return_value = []
+        ml_service.subpipe_detector = mock_subpipe
+        ml_service.ghostvision_detector = mock_ghost
+
+        bmp_buf = io.BytesIO()
+        Image.new("RGB", (64, 64), color=(15, 30, 45)).save(bmp_buf, format="BMP")
+        bmp_file = SimpleUploadedFile("sonar_bmp.bmp", bmp_buf.getvalue(), content_type="image/bmp")
+
+        resp_pipe = self.client.post(
+            reverse("predict"),
+            {"file": bmp_file, "model_id": "pipeline"},
+            format="multipart",
+        )
+        self.assertEqual(resp_pipe.status_code, status.HTTP_200_OK)
+        self.assertEqual(resp_pipe.data["model_status"], "live-yolo-subpipe")
+        mock_subpipe.predict.assert_called_once()
+        mock_ghost.predict.assert_not_called()
+
+        resp_crab = self.client.post(
+            reverse("predict") + "?model_id=crab_pot",
+            {"file": self._fresh_upload()},
+            format="multipart",
+        )
+        self.assertEqual(resp_crab.status_code, status.HTTP_200_OK)
+        self.assertEqual(resp_crab.data["model_status"], "live-yolo-ghostvision")
+        mock_ghost.predict.assert_called_once()
+
+    def test_empty_upload_rejected_and_failed_inference_cleans_up_orphan_scan(self):
+        """Reject 0-byte upload HTTP 400 and delete orphaned SonarScan when predict() raises."""
+        empty_file = SimpleUploadedFile("empty.png", b"", content_type="image/png")
+        empty_resp = self.client.post(reverse("predict"), {"file": empty_file}, format="multipart")
+        self.assertEqual(empty_resp.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn("empty", str(empty_resp.data.get("errors", {})).lower())
+
+        with patch.object(ml_service, "predict", side_effect=RuntimeError("Forced inference failure")):
+            err_resp = self.client.post(
+                reverse("predict"),
+                {"file": self._fresh_upload()},
+                format="multipart",
+            )
+        self.assertEqual(err_resp.status_code, status.HTTP_500_INTERNAL_SERVER_ERROR)
+        self.assertEqual(SonarScan.objects.count(), 0)
+
+    def test_none_thresholds_reset_to_defaults(self):
+        """Passing None thresholds resets detectors to 0.25 / 0.45 instead of leaking prior request values."""
+        import tempfile
+
+        mock_subpipe = MagicMock()
+        mock_subpipe.predict.return_value = []
+        mock_ghost = MagicMock()
+        mock_ghost.predict.return_value = []
+        ml_service.subpipe_detector = mock_subpipe
+        ml_service.ghostvision_detector = mock_ghost
+
+        with tempfile.NamedTemporaryFile(suffix=".png", delete=False) as tmp:
+            Image.new("RGB", (64, 64)).save(tmp.name, format="PNG")
+            tmp_path = tmp.name
+
+        try:
+            ml_service.predict(tmp_path, confidence_threshold=0.88, iou_threshold=0.22)
+            self.assertEqual(mock_subpipe.confidence_threshold, 0.88)
+            ml_service.predict(tmp_path, confidence_threshold=None, iou_threshold=None)
+            self.assertEqual(mock_subpipe.confidence_threshold, 0.25)
+            self.assertEqual(mock_subpipe.iou_threshold, 0.45)
+            self.assertEqual(mock_ghost.confidence_threshold, 0.25)
+            self.assertEqual(mock_ghost.iou_threshold, 0.45)
+        finally:
+            if os.path.exists(tmp_path):
+                os.remove(tmp_path)
+
 
 
 

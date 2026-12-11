@@ -1,6 +1,8 @@
 from django.urls import path
 from .views import (
+    RootAPIView,
     HealthCheckView,
+    ModelsListView,
     SonarPredictView,
     SonarScanListView,
     SonarScanDetailView,
@@ -8,8 +10,10 @@ from .views import (
 )
 
 urlpatterns = [
-    # Core Front-facing Endpoints (matches frontend/src/services/api.js)
+    path("", RootAPIView.as_view(), name="api-root"),
+    # Core Front-facing Endpoints (matches frontend/src/services/api.js & registry metadata)
     path("health", HealthCheckView.as_view(), name="health"),
+    path("models", ModelsListView.as_view(), name="models-list"),
     path("predict", SonarPredictView.as_view(), name="predict"),
 
     # RESTful Management & Records Endpoints

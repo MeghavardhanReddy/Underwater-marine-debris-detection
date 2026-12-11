@@ -7,9 +7,31 @@ from rest_framework.generics import ListAPIView, RetrieveAPIView, UpdateAPIView
 
 from .models import SonarScan, DetectionItem
 from .serializers import SonarScanSerializer, DetectionItemSerializer, SonarUploadSerializer
-from .services.ml_service import ml_service
+from .services.ml_service import ml_service, normalize_model_selection
 
 logger = logging.getLogger(__name__)
+
+
+class RootAPIView(APIView):
+    """
+    Root API index.
+    GET / or GET /api/
+    """
+    def get(self, request, *args, **kwargs):
+        status_info = ml_service.get_status()
+        return Response({
+            "message": "Underwater Marine Detection API",
+            "problem_statement": status_info.get("sih_problem_id", "26057"),
+            "backend": "Django REST Framework",
+            "model_loaded": ml_service.is_model_loaded(),
+            "endpoints": {
+                "health": "/health",
+                "models": "/models",
+                "predict": "/predict",
+                "records": "/records/",
+                "review": "/detections/<uuid>/review/",
+            },
+        }, status=status.HTTP_200_OK)
 
 
 class HealthCheckView(APIView):
@@ -24,6 +46,19 @@ class HealthCheckView(APIView):
             **status_info,
             "status": "online",
             "model_loaded": ml_service.is_model_loaded(),
+        }, status=status.HTTP_200_OK)
+
+
+class ModelsListView(APIView):
+    """
+    Lists registered sonar detection models, supported aliases, input sizes, and load status.
+    GET /models or GET /api/models
+    """
+    def get(self, request, *args, **kwargs):
+        status_info = ml_service.get_status()
+        return Response({
+            "models": ml_service.get_models_catalog(),
+            "device": status_info.get("device", "cpu"),
         }, status=status.HTTP_200_OK)
 
 
@@ -49,19 +84,30 @@ class SonarPredictView(APIView):
         iou_thresh = serializer.validated_data.get("iou_threshold", 0.45)
         apply_clahe = serializer.validated_data.get("apply_clahe", False)
 
-        # Body parameter takes precedence over query parameter
-        if "model" not in request.data and "model" in request.query_params:
-            query_model = request.query_params.get("model", "")
-            allowed = {"all", "subpipe", "ghostvision"}
-            if not query_model or query_model.lower() not in allowed:
+        # Body parameter ('model' or 'model_id' alias) takes precedence over query parameter
+        if "model" in request.data:
+            model_selection = serializer.validated_data.get("model", "all")
+        elif "model_id" in request.data:
+            model_selection = serializer.validated_data.get("model_id", "all")
+        elif "model" in request.query_params or "model_id" in request.query_params:
+            query_model = (
+                request.query_params.get("model")
+                if "model" in request.query_params
+                else request.query_params.get("model_id", "")
+            )
+            if not query_model:
                 return Response(
-                    {"detail": f"Invalid model '{query_model}'. Allowed options are: 'all', 'subpipe', 'ghostvision'."},
+                    {"detail": "Invalid model ''. Allowed options are: 'all', 'subpipe', 'ghostvision'."},
                     status=status.HTTP_400_BAD_REQUEST
                 )
-            model_selection = query_model.lower()
+            try:
+                model_selection = normalize_model_selection(query_model)
+            except ValueError as exc:
+                return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
         else:
             model_selection = serializer.validated_data.get("model", "all")
 
+        scan = None
         try:
             # 1. Save scan record to database and disk
             scan = SonarScan.objects.create(
@@ -131,6 +177,13 @@ class SonarPredictView(APIView):
             return Response(result, status=status.HTTP_200_OK)
 
         except Exception as e:
+            if scan is not None:
+                try:
+                    if scan.image:
+                        scan.image.delete(save=False)
+                    scan.delete()
+                except Exception:
+                    logger.warning("Failed to clean up orphaned scan %s after error", scan.id)
             logger.exception("Inference error: %s", e)
             return Response(
                 {"detail": f"Inference processing failed: {str(e)}"},
