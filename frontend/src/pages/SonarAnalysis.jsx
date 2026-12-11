@@ -1,40 +1,66 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   CheckCircle2,
+  Download,
+  FileJson,
   FileUp,
+  GitCompare,
+  Layers,
   Play,
   RefreshCw,
-  ServerCog,
+  Sliders,
+  Trash2,
 } from 'lucide-react';
+import SonarImageViewer, { downloadAnnotatedImage, getDetectionColors } from '../components/SonarImageViewer';
 import {
   checkBackendHealth,
   fetchAvailableModels,
   predictSonarImage,
 } from '../services/api';
-import { bboxToPercentStyle, MAX_UPLOAD_BYTES, validateImageFile } from '../utils/inferenceDisplay';
+import {
+  MAX_UPLOAD_BYTES,
+  resetInference,
+  runInference,
+  validateImageFile,
+} from '../utils/inferenceDisplay';
 
-const modelAccent = {
-  crab_pot: 'border-amber-400 text-amber-300',
-  pipeline: 'border-sonar-cyan text-sonar-cyan',
-};
+function fileToDataUrl(file) {
+  return new Promise((resolve) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(typeof reader.result === 'string' ? reader.result : '');
+    reader.onerror = () => resolve('');
+    reader.readAsDataURL(file);
+  });
+}
 
-export default function SonarAnalysis() {
+export default function SonarAnalysis({ onRecordDetection, onCompareWithOtherModel }) {
   const [models, setModels] = useState([]);
   const [selectedModelId, setSelectedModelId] = useState('');
   const [modelsLoading, setModelsLoading] = useState(true);
   const [modelsError, setModelsError] = useState('');
   const [backendStatus, setBackendStatus] = useState({ online: false });
+
   const [selectedFile, setSelectedFile] = useState(null);
   const [previewUrl, setPreviewUrl] = useState('');
-  const [isAnalyzing, setIsAnalyzing] = useState(false);
-  const [analysisResult, setAnalysisResult] = useState(null);
+  const [previewDataUrl, setPreviewDataUrl] = useState('');
+  const [isDragging, setIsDragging] = useState(false);
+
   const [confidenceThreshold, setConfidenceThreshold] = useState(0.25);
   const [iouThreshold, setIouThreshold] = useState(0.45);
+
+  const [isAnalyzing, setIsAnalyzing] = useState(false);
+  const [analysisResult, setAnalysisResult] = useState(null);
   const [analysisError, setAnalysisError] = useState('');
 
+  const fileInputRef = useRef(null);
+  const requestSequence = useRef(0);
+  const lastRecordedRef = useRef(null);
+
+  const inferenceState = { setAnalysisResult, setAnalysisError, setIsAnalyzing };
+
   const selectedModel = useMemo(
-    () => models.find((model) => model.model_id === selectedModelId) || null,
+    () => models.find((m) => m.model_id === selectedModelId) || null,
     [models, selectedModelId],
   );
 
@@ -46,8 +72,7 @@ export default function SonarAnalysis() {
         if (cancelled) return;
         setModels(availableModels);
         setBackendStatus(health);
-        const initialModel = availableModels.find((model) => model.checkpoint_available)
-          || availableModels[0];
+        const initialModel = availableModels.find((m) => m.checkpoint_available) || availableModels[0];
         setSelectedModelId(initialModel?.model_id || '');
         if (availableModels.length === 0) {
           setModelsError('The backend has no registered models available.');
@@ -61,7 +86,11 @@ export default function SonarAnalysis() {
       .finally(() => {
         if (!cancelled) setModelsLoading(false);
       });
-    return () => { cancelled = true; };
+
+    return () => {
+      cancelled = true;
+      requestSequence.current += 1;
+    };
   }, []);
 
   useEffect(() => {
@@ -69,24 +98,77 @@ export default function SonarAnalysis() {
     return () => URL.revokeObjectURL(previewUrl);
   }, [previewUrl]);
 
-  const selectImage = (file) => {
-    setAnalysisResult(null);
-    setAnalysisError('');
+  useEffect(() => {
+    if (!analysisResult || !onRecordDetection) return;
+    if (lastRecordedRef.current === analysisResult) return;
+    lastRecordedRef.current = analysisResult;
+
+    const detections = analysisResult.detections || [];
+    const classes = [...new Set(detections.map((d) => d.class_name))];
+    const maxConf = detections.length
+      ? Math.max(...detections.map((d) => Number(d.confidence || 0)))
+      : null;
+
+    onRecordDetection({
+      id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      timestampIso: new Date().toISOString(),
+      timestampLabel: new Date().toLocaleTimeString(),
+      filename: analysisResult.filename,
+      modelId: analysisResult.model_id,
+      modelName: analysisResult.model_name,
+      detectionCount: detections.length,
+      classes,
+      maxConfidence: maxConf,
+      inferenceTimeMs: analysisResult.inference_time_ms,
+      device: analysisResult.device,
+      confidenceThreshold,
+      iouThreshold,
+      thumbnailUrl: previewDataUrl || '',
+      rawResult: analysisResult,
+    });
+  }, [analysisResult, onRecordDetection, previewDataUrl, confidenceThreshold, iouThreshold]);
+
+  const selectImage = async (file) => {
+    resetInference(requestSequence, inferenceState);
     try {
       validateImageFile(file);
+      const objUrl = URL.createObjectURL(file);
       setSelectedFile(file);
-      setPreviewUrl(URL.createObjectURL(file));
+      setPreviewUrl(objUrl);
+      const dataUrl = await fileToDataUrl(file);
+      setPreviewDataUrl(dataUrl);
     } catch (error) {
       setSelectedFile(null);
       setPreviewUrl('');
+      setPreviewDataUrl('');
       setAnalysisError(error.message);
     }
+  };
+
+  const handleClearImage = () => {
+    resetInference(requestSequence, inferenceState);
+    setSelectedFile(null);
+    setPreviewUrl('');
+    setPreviewDataUrl('');
   };
 
   const handleFileChange = (event) => {
     const file = event.target.files?.[0];
     if (file) selectImage(file);
     event.target.value = '';
+  };
+
+  const handleDrop = (event) => {
+    event.preventDefault();
+    setIsDragging(false);
+    const file = event.dataTransfer?.files?.[0];
+    if (file) selectImage(file);
+  };
+
+  const handleModelSelect = (modelId) => {
+    if (modelId === selectedModelId) return;
+    setSelectedModelId(modelId);
+    resetInference(requestSequence, inferenceState);
   };
 
   const handleRunInference = async () => {
@@ -96,294 +178,454 @@ export default function SonarAnalysis() {
       return;
     }
 
-    setIsAnalyzing(true);
-    setAnalysisError('');
-    setAnalysisResult(null);
-    try {
-      const result = await predictSonarImage(selectedFile, {
+    await runInference(
+      requestSequence,
+      selectedFile,
+      {
         modelId: selectedModel.model_id,
         confidenceThreshold,
         iouThreshold,
-      });
-      setAnalysisResult(result);
-    } catch (error) {
-      setAnalysisError(error.message || 'Prediction failed. Check the backend and try again.');
-    } finally {
-      setIsAnalyzing(false);
-    }
+      },
+      predictSonarImage,
+      inferenceState,
+    );
   };
 
-  const accent = modelAccent[selectedModelId] || 'border-sonar-cyan text-sonar-cyan';
+  const handleDownloadJson = () => {
+    if (!analysisResult) return;
+    const blob = new Blob([JSON.stringify(analysisResult, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    const baseName = (analysisResult.filename || 'sonar-detection').replace(/\.[^.]+$/, '');
+    a.href = url;
+    a.download = `${baseName}_${analysisResult.model_id}_results.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const detections = analysisResult?.detections || [];
+  const classBreakdown = useMemo(() => {
+    const counts = {};
+    detections.forEach((d) => {
+      counts[d.class_name] = (counts[d.class_name] || 0) + 1;
+    });
+    return Object.entries(counts);
+  }, [detections]);
 
   return (
-    <div className="space-y-4">
-      <section className="hud-panel rounded-xl p-4 border border-sonar-border flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+    <div className="space-y-6">
+      {/* Page Header */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
-          <div className="flex items-center gap-2 text-xs font-mono-data text-slate-400">
-            <span className={`flex items-center gap-1.5 font-bold ${backendStatus.online ? 'text-emerald-400' : 'text-amber-400'}`}>
-              <span className={`w-2 h-2 rounded-full ${backendStatus.online ? 'bg-emerald-400' : 'bg-amber-400'}`} />
-              {backendStatus.online ? 'BACKEND ONLINE' : 'BACKEND UNAVAILABLE'}
-            </span>
-            <span>//</span>
-            <span className="text-sonar-cyan">MODEL INFERENCE</span>
-          </div>
-          <h1 className="font-tech text-xl md:text-2xl font-bold text-white tracking-wide mt-1">
-            Sonar Image Analysis
-          </h1>
-          <p className="text-xs text-slate-300 max-w-3xl font-sans mt-1">
-            Run either trained detector on an image. Results and boxes below come directly from the backend response.
-          </p>
-        </div>
-        <div className="text-[11px] text-slate-400 font-mono-data flex items-center gap-2">
-          <ServerCog className="w-4 h-4 text-sonar-cyan" />
-          {backendStatus.managerReady ? 'MODEL MANAGER READY' : 'CHECKING MODEL MANAGER'}
-        </div>
-      </section>
-
-      {(modelsError || (!backendStatus.online && backendStatus.error)) && (
-        <div className="rounded-lg border border-amber-500/40 bg-amber-950/30 p-3 text-xs text-amber-200 flex items-start gap-2">
-          <AlertTriangle className="w-4 h-4 flex-shrink-0 mt-0.5" />
-          <span>{modelsError || backendStatus.error}</span>
-        </div>
-      )}
-      {analysisError && (
-        <div role="alert" className="rounded-lg border border-red-500/40 bg-red-950/30 p-3 text-xs text-red-200 flex items-start gap-2">
-          <AlertTriangle className="w-4 h-4 flex-shrink-0 mt-0.5" />
-          <span>{analysisError}</span>
-        </div>
-      )}
-
-      <section className="hud-panel rounded-xl p-5 border border-sonar-border space-y-4">
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-          <label className="block lg:col-span-1">
-            <span className="block text-[10px] font-mono-data text-slate-400 uppercase mb-1.5">Detection model</span>
-            <select
-              value={selectedModelId}
-              onChange={(event) => {
-                setSelectedModelId(event.target.value);
-                setAnalysisResult(null);
-                setAnalysisError('');
-              }}
-              disabled={modelsLoading || models.length === 0}
-              className="w-full rounded-lg bg-slate-950 text-white border border-sonar-border px-3 py-2.5 text-sm focus:border-sonar-cyan outline-none disabled:opacity-50"
-            >
-              {modelsLoading && <option value="">Loading models…</option>}
-              {!modelsLoading && models.length === 0 && <option value="">No models available</option>}
-              {models.map((model) => (
-                <option key={model.model_id} value={model.model_id} disabled={!model.checkpoint_available}>
-                  {model.model_id} — {model.model_name}{model.checkpoint_available ? '' : ' (checkpoint unavailable)'}
-                </option>
-              ))}
-            </select>
-          </label>
-
-          <div className="lg:col-span-2 rounded-lg bg-slate-950/60 border border-sonar-border/50 p-3">
-            {selectedModel ? (
-              <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-xs">
-                <span className={`font-bold border-l-2 pl-2 ${accent}`}>{selectedModel.model_name}</span>
-                <span className="text-slate-400">Dataset: <b className="text-slate-200">{selectedModel.dataset || '—'}</b></span>
-                <span className="text-slate-400">Classes: <b className="text-slate-200">{selectedModel.class_names?.join(', ') || '—'}</b></span>
-                <span className="text-slate-400">Image size: <b className="text-slate-200">{selectedModel.image_size}px</b></span>
-                <span className={selectedModel.checkpoint_available ? 'text-emerald-400' : 'text-amber-400'}>
-                  {selectedModel.checkpoint_available ? 'Checkpoint available' : 'Checkpoint unavailable'}
-                </span>
-              </div>
-            ) : (
-              <div className="text-xs text-slate-400">{modelsLoading ? 'Loading model configuration…' : 'Model configuration is unavailable.'}</div>
-            )}
-          </div>
-        </div>
-
-        <div
-          onClick={() => document.getElementById('sonar-image-input')?.click()}
-          onDragOver={(event) => event.preventDefault()}
-          onDrop={(event) => {
-            event.preventDefault();
-            const file = event.dataTransfer.files?.[0];
-            if (file) selectImage(file);
-          }}
-          className="border-2 border-dashed border-sonar-border/80 hover:border-sonar-cyan rounded-xl p-5 text-center cursor-pointer transition-colors bg-slate-950/40 hover:bg-cyan-950/20 group"
-        >
-          <input
-            id="sonar-image-input"
-            type="file"
-            accept=".png,.jpg,.jpeg,.bmp,.webp"
-            onChange={handleFileChange}
-            className="hidden"
-          />
-          <div className="w-11 h-11 rounded-full border border-sonar-cyan/40 bg-sonar-navy/80 flex items-center justify-center mx-auto text-sonar-cyan group-hover:scale-105 transition-transform">
-            <FileUp className="w-5 h-5" />
-          </div>
-          <h2 className="font-tech text-base font-bold text-white mt-2">
-            {selectedFile ? selectedFile.name : 'Upload or drop an image'}
+          <h2 className="text-xl sm:text-2xl font-bold text-white tracking-tight">
+            Sonar Detection Workspace
           </h2>
-          <p className="text-xs text-slate-400 mt-1">PNG, JPG, JPEG, BMP, or WebP · 15 MB maximum</p>
-          {selectedFile && (
-            <p className="text-[10px] text-slate-500 mt-1">{(selectedFile.size / 1024 / 1024).toFixed(2)} MB</p>
-          )}
-        </div>
-
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-3 items-center">
-          <div className="bg-slate-950/60 p-3 rounded-lg border border-sonar-border/40">
-            <div className="flex justify-between text-xs font-mono-data text-slate-400 mb-2">
-              <span>Confidence threshold</span>
-              <span className="text-sonar-cyan font-bold">{confidenceThreshold.toFixed(2)}</span>
-            </div>
-            <input
-              type="range"
-              min="0"
-              max="1"
-              step="0.01"
-              value={confidenceThreshold}
-              onChange={(event) => setConfidenceThreshold(Number(event.target.value))}
-              className="w-full accent-sonar-cyan"
-            />
-          </div>
-          <div className="bg-slate-950/60 p-3 rounded-lg border border-sonar-border/40">
-            <div className="flex justify-between text-xs font-mono-data text-slate-400 mb-2">
-              <span>IoU threshold</span>
-              <span className="text-sonar-teal font-bold">{iouThreshold.toFixed(2)}</span>
-            </div>
-            <input
-              type="range"
-              min="0"
-              max="1"
-              step="0.01"
-              value={iouThreshold}
-              onChange={(event) => setIouThreshold(Number(event.target.value))}
-              className="w-full accent-sonar-teal"
-            />
-          </div>
-          <button
-            type="button"
-            onClick={handleRunInference}
-            disabled={isAnalyzing || !selectedFile || !selectedModel || !selectedModel.checkpoint_available}
-            className="w-full h-full min-h-[54px] py-3 px-4 rounded-lg bg-sonar-cyan hover:bg-cyan-300 text-slate-950 font-tech font-bold text-sm tracking-wider flex items-center justify-center gap-2 shadow-glow-cyan disabled:opacity-50 disabled:cursor-not-allowed"
-          >
-            {isAnalyzing ? (
-              <><RefreshCw className="w-4 h-4 animate-spin" /><span>Running inference…</span></>
-            ) : (
-              <><Play className="w-4 h-4 fill-slate-950" /><span>Run inference</span></>
-            )}
-          </button>
-        </div>
-
-        {selectedFile && selectedModel && (
-          <p className="text-[10px] text-slate-500 font-mono-data">
-            Upload limit {MAX_UPLOAD_BYTES / 1024 / 1024} MB · Confidence and IoU are sent with this request.
+          <p className="text-xs sm:text-sm text-slate-400 mt-0.5">
+            Upload a side-scan sonar image, choose a YOLOv8n model, and inspect live detections.
           </p>
-        )}
-      </section>
+        </div>
+        <div
+          className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-mono border self-start ${
+            backendStatus.online
+              ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300'
+              : 'border-amber-500/30 bg-amber-500/10 text-amber-300'
+          }`}
+        >
+          <span className={`w-2 h-2 rounded-full ${backendStatus.online ? 'bg-emerald-400' : 'bg-amber-400'}`} />
+          <span>{backendStatus.online ? 'FastAPI Ready' : 'Backend Offline'}</span>
+        </div>
+      </div>
 
-      {previewUrl && (
-        <section className="grid grid-cols-1 xl:grid-cols-2 gap-4">
-          <ImagePanel title="Selected image" imageUrl={previewUrl} fileName={selectedFile?.name} />
-          <div className="hud-panel rounded-xl overflow-hidden border border-sonar-border">
-            <div className="px-4 py-2 bg-sonar-navy/90 border-b border-sonar-border flex items-center justify-between text-xs">
-              <span className="font-tech font-bold text-sonar-cyan">MODEL OUTPUT</span>
-              {analysisResult && <span className="text-slate-400 font-mono-data">{analysisResult.detections.length} DETECTION{analysisResult.detections.length === 1 ? '' : 'S'}</span>}
-            </div>
-            {!analysisResult ? (
-              <div className="min-h-[280px] flex items-center justify-center p-6 text-center text-xs text-slate-400">
-                {isAnalyzing ? 'Waiting for model output…' : 'Run inference to draw returned YOLO boxes over this image.'}
+      {/* Main Two-Column Workflow */}
+      <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
+        {/* Left Controls Column (Steps 1, 2, 3) */}
+        <div className="xl:col-span-5 space-y-5">
+          {/* STEP 1: Upload Sonar Image */}
+          <section className="rounded-2xl border border-slate-800/90 bg-[#051324]/90 p-5 space-y-4">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <span className="w-6 h-6 rounded-md bg-cyan-400/15 border border-cyan-400/40 text-cyan-300 font-mono text-xs font-bold flex items-center justify-center">
+                  1
+                </span>
+                <h3 className="text-sm font-semibold text-white">Upload Sonar Image</h3>
               </div>
+              {selectedFile && (
+                <button
+                  type="button"
+                  onClick={handleClearImage}
+                  className="text-xs text-slate-400 hover:text-rose-300 flex items-center gap-1 transition-colors"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  <span>Clear</span>
+                </button>
+              )}
+            </div>
+
+            <div
+              onDragOver={(e) => {
+                e.preventDefault();
+                setIsDragging(true);
+              }}
+              onDragLeave={() => setIsDragging(false)}
+              onDrop={handleDrop}
+              className={`rounded-xl border-2 border-dashed p-5 text-center transition-all ${
+                isDragging
+                  ? 'border-cyan-400 bg-cyan-500/10'
+                  : 'border-slate-700/80 bg-slate-950/50 hover:border-cyan-500/50'
+              }`}
+            >
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept=".png,.jpg,.jpeg,.bmp,.webp,image/png,image/jpeg,image/bmp,image/webp"
+                onChange={handleFileChange}
+                className="hidden"
+              />
+              <FileUp className="w-8 h-8 text-cyan-400 mx-auto mb-2.5" />
+              {selectedFile ? (
+                <div className="space-y-1">
+                  <div className="text-sm font-medium text-white truncate px-2">{selectedFile.name}</div>
+                  <div className="text-xs font-mono text-slate-400">
+                    {(selectedFile.size / 1024).toFixed(1)} KB · Ready for inference
+                  </div>
+                </div>
+              ) : (
+                <div className="space-y-1">
+                  <p className="text-sm text-slate-200 font-medium">
+                    Drag &amp; drop a side-scan sonar image here
+                  </p>
+                  <p className="text-xs text-slate-400">
+                    Supported formats: PNG, JPG, JPEG, BMP, WebP (max {Math.round(MAX_UPLOAD_BYTES / (1024 * 1024))} MB)
+                  </p>
+                </div>
+              )}
+
+              <div className="mt-4 flex items-center justify-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => fileInputRef.current?.click()}
+                  className="px-4 py-2 rounded-lg border border-cyan-400/40 bg-cyan-500/10 hover:bg-cyan-500/20 text-cyan-200 text-xs font-semibold transition-colors"
+                >
+                  {selectedFile ? 'Replace Image' : 'Browse Files'}
+                </button>
+              </div>
+            </div>
+          </section>
+
+          {/* STEP 2: Select AI Model & Thresholds */}
+          <section className="rounded-2xl border border-slate-800/90 bg-[#051324]/90 p-5 space-y-4">
+            <div className="flex items-center gap-2">
+              <span className="w-6 h-6 rounded-md bg-cyan-400/15 border border-cyan-400/40 text-cyan-300 font-mono text-xs font-bold flex items-center justify-center">
+                2
+              </span>
+              <h3 className="text-sm font-semibold text-white">Select AI Model</h3>
+            </div>
+
+            {modelsError && (
+              <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-200 flex items-start gap-2">
+                <AlertTriangle className="w-4 h-4 text-amber-400 flex-shrink-0 mt-0.5" />
+                <span>{modelsError}</span>
+              </div>
+            )}
+
+            {modelsLoading ? (
+              <div className="text-xs font-mono text-slate-400 py-3">Loading registered models...</div>
             ) : (
-              <div className="p-3 bg-[#02070e] min-h-[280px] flex items-center justify-center">
-                <div className="relative inline-block max-w-full">
-                  <img src={previewUrl} alt="Selected sonar image with model detections" className="block max-w-full max-h-[520px] w-auto h-auto rounded" />
-                  <div className="absolute inset-0">
-                    {analysisResult.detections.map((detection) => (
-                      <div
-                        key={detection.id}
-                        style={bboxToPercentStyle(detection.bbox, analysisResult.image_size)}
-                        className={`absolute border-2 ${selectedModelId === 'crab_pot' ? 'border-amber-300' : 'border-cyan-300'}`}
-                        title={`${detection.class_name}: ${(detection.confidence * 100).toFixed(1)}%`}
-                      >
-                        <span className={`absolute left-0 bottom-full whitespace-nowrap px-1.5 py-0.5 text-[10px] font-mono-data text-slate-950 ${selectedModelId === 'crab_pot' ? 'bg-amber-300' : 'bg-cyan-300'}`}>
-                          {detection.class_name} · {(detection.confidence * 100).toFixed(1)}%
+              <div className="grid grid-cols-1 gap-3">
+                {models.map((m) => {
+                  const active = m.model_id === selectedModelId;
+                  const displayAlias = m.model_id === 'crab_pot' ? 'crab_pot_v3' : m.model_id;
+                  return (
+                    <button
+                      key={m.model_id}
+                      type="button"
+                      onClick={() => handleModelSelect(m.model_id)}
+                      className={`text-left rounded-xl p-4 border transition-all ${
+                        active
+                          ? 'border-cyan-400/70 bg-cyan-500/10 shadow-[0_0_20px_-8px_rgba(0,242,254,0.45)]'
+                          : 'border-slate-800 bg-slate-950/60 hover:border-slate-700'
+                      }`}
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div>
+                          <div className="text-[11px] font-mono text-cyan-300">
+                            {displayAlias} · {m.image_size}×{m.image_size}
+                          </div>
+                          <div className="text-sm font-semibold text-white mt-0.5">
+                            {m.model_name}
+                          </div>
+                        </div>
+                        <span
+                          className={`text-[10px] font-mono px-2 py-0.5 rounded-full border ${
+                            m.checkpoint_available
+                              ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300'
+                              : 'border-amber-500/30 bg-amber-500/10 text-amber-300'
+                          }`}
+                        >
+                          {m.checkpoint_available ? 'Available' : 'Missing'}
                         </span>
                       </div>
-                    ))}
+                      <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-slate-400">
+                        <span>Dataset: <strong className="text-slate-200 font-medium">{m.dataset}</strong></span>
+                        <span>Class: <strong className="text-slate-200 font-medium">{(m.class_names || []).join(', ')}</strong></span>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+
+            {/* Threshold Sliders */}
+            <div className="pt-2 border-t border-slate-800/80 space-y-3">
+              <div className="flex items-center gap-1.5 text-xs font-medium text-slate-300">
+                <Sliders className="w-3.5 h-3.5 text-teal-400" />
+                <span>Inference Thresholds</span>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <label className="block space-y-1.5">
+                  <div className="flex justify-between text-xs">
+                    <span className="text-slate-400">Confidence</span>
+                    <span className="font-mono text-cyan-300">{confidenceThreshold.toFixed(2)}</span>
                   </div>
+                  <input
+                    type="range"
+                    min="0.05"
+                    max="0.95"
+                    step="0.05"
+                    value={confidenceThreshold}
+                    onChange={(e) => setConfidenceThreshold(Number(e.target.value))}
+                    className="w-full accent-cyan-400"
+                  />
+                </label>
+
+                <label className="block space-y-1.5">
+                  <div className="flex justify-between text-xs">
+                    <span className="text-slate-400">NMS IoU</span>
+                    <span className="font-mono text-teal-300">{iouThreshold.toFixed(2)}</span>
+                  </div>
+                  <input
+                    type="range"
+                    min="0.10"
+                    max="0.95"
+                    step="0.05"
+                    value={iouThreshold}
+                    onChange={(e) => setIouThreshold(Number(e.target.value))}
+                    className="w-full accent-teal-400"
+                  />
+                </label>
+              </div>
+            </div>
+          </section>
+
+          {/* STEP 3: Run Detection */}
+          <section className="rounded-2xl border border-slate-800/90 bg-[#051324]/90 p-5 space-y-3">
+            <div className="flex items-center gap-2">
+              <span className="w-6 h-6 rounded-md bg-cyan-400/15 border border-cyan-400/40 text-cyan-300 font-mono text-xs font-bold flex items-center justify-center">
+                3
+              </span>
+              <h3 className="text-sm font-semibold text-white">Run Detection</h3>
+            </div>
+
+            <button
+              type="button"
+              disabled={!selectedFile || !selectedModel || isAnalyzing || !selectedModel?.checkpoint_available}
+              onClick={handleRunInference}
+              className="w-full py-3.5 px-4 rounded-xl bg-cyan-400 hover:bg-cyan-300 disabled:bg-slate-800 disabled:text-slate-500 text-slate-950 font-bold text-sm flex items-center justify-center gap-2 transition-all shadow-[0_0_25px_-6px_rgba(0,242,254,0.5)] disabled:shadow-none"
+            >
+              {isAnalyzing ? (
+                <>
+                  <RefreshCw className="w-4 h-4 animate-spin" />
+                  <span>Running YOLOv8 Inference...</span>
+                </>
+              ) : (
+                <>
+                  <Play className="w-4 h-4 fill-current" />
+                  <span>Run Detection</span>
+                </>
+              )}
+            </button>
+
+            {analysisError && (
+              <div
+                role="alert"
+                className="rounded-xl border border-rose-500/40 bg-rose-500/10 p-3 text-xs text-rose-200 flex items-start gap-2"
+              >
+                <AlertTriangle className="w-4 h-4 text-rose-400 flex-shrink-0 mt-0.5" />
+                <span>{analysisError}</span>
+              </div>
+            )}
+          </section>
+        </div>
+
+        {/* Right Results Column (Steps 4 & 5) */}
+        <div className="xl:col-span-7 space-y-5">
+          {/* STEP 4: Detection Results Viewer */}
+          <section className="rounded-2xl border border-slate-800/90 bg-[#051324]/90 p-5 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <span className="w-6 h-6 rounded-md bg-cyan-400/15 border border-cyan-400/40 text-cyan-300 font-mono text-xs font-bold flex items-center justify-center">
+                  4
+                </span>
+                <h3 className="text-sm font-semibold text-white">Detection Results</h3>
+              </div>
+
+              {analysisResult && (
+                <div className="flex items-center gap-3 text-xs font-mono">
+                  <span className="px-2.5 py-1 rounded-md bg-cyan-500/10 text-cyan-300 border border-cyan-400/25">
+                    {detections.length} {detections.length === 1 ? 'Detection' : 'Detections'}
+                  </span>
+                  <span className="text-slate-400">
+                    {analysisResult.inference_time_ms} ms · <span className="uppercase">{analysisResult.device}</span>
+                  </span>
+                </div>
+              )}
+            </div>
+
+            <SonarImageViewer
+              imageUrl={previewUrl}
+              alt={selectedFile?.name || 'Sonar preview'}
+              detections={detections}
+              imageSize={analysisResult?.image_size || null}
+              emptyLabel="Step 1: Upload a PNG, JPG, JPEG, BMP, or WebP sonar image to preview and analyze."
+            />
+          </section>
+
+          {/* STEP 5: Results Summary */}
+          <section className="rounded-2xl border border-slate-800/90 bg-[#051324]/90 p-5 space-y-4">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <span className="w-6 h-6 rounded-md bg-cyan-400/15 border border-cyan-400/40 text-cyan-300 font-mono text-xs font-bold flex items-center justify-center">
+                  5
+                </span>
+                <h3 className="text-sm font-semibold text-white">Results Summary</h3>
+              </div>
+              {analysisResult && (
+                <span className="inline-flex items-center gap-1.5 text-xs font-mono text-emerald-300">
+                  <CheckCircle2 className="w-3.5 h-3.5" />
+                  Completed
+                </span>
+              )}
+            </div>
+
+            {!analysisResult ? (
+              <div className="rounded-xl border border-dashed border-slate-800 bg-slate-950/40 p-5 text-center text-xs text-slate-400">
+                Run detection on an uploaded sonar image to view class breakdown, confidence scores, and export options.
+              </div>
+            ) : (
+              <div className="space-y-4">
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+                  <div className="rounded-xl bg-slate-950/70 border border-slate-800 p-3">
+                    <div className="text-slate-500 text-[10px] uppercase">Model Used</div>
+                    <div className="text-white font-semibold mt-1 truncate">{analysisResult.model_name}</div>
+                  </div>
+                  <div className="rounded-xl bg-slate-950/70 border border-slate-800 p-3">
+                    <div className="text-slate-500 text-[10px] uppercase">Detections</div>
+                    <div className="text-cyan-300 font-mono font-bold text-base mt-0.5">{detections.length}</div>
+                  </div>
+                  <div className="rounded-xl bg-slate-950/70 border border-slate-800 p-3">
+                    <div className="text-slate-500 text-[10px] uppercase">Processing Time</div>
+                    <div className="text-teal-300 font-mono font-semibold mt-1">
+                      {analysisResult.inference_time_ms != null ? `${analysisResult.inference_time_ms} ms` : 'Not available'}
+                    </div>
+                  </div>
+                  <div className="rounded-xl bg-slate-950/70 border border-slate-800 p-3">
+                    <div className="text-slate-500 text-[10px] uppercase">Device / Size</div>
+                    <div className="text-slate-200 font-mono mt-1 uppercase">
+                      {analysisResult.device || 'N/A'} · {analysisResult.image_size?.width}×{analysisResult.image_size?.height}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Class Breakdown & Individual Detections */}
+                {detections.length === 0 ? (
+                  <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-4 text-xs text-slate-300">
+                    No objects exceeded the current confidence threshold ({confidenceThreshold.toFixed(2)}).
+                    You can lower the confidence threshold or compare with the other model.
+                  </div>
+                ) : (
+                  <div className="space-y-2.5">
+                    <div className="flex flex-wrap items-center gap-2 text-xs">
+                      <span className="text-slate-400 flex items-center gap-1">
+                        <Layers className="w-3.5 h-3.5 text-cyan-400" />
+                        Classes:
+                      </span>
+                      {classBreakdown.map(([cls, count]) => (
+                        <span
+                          key={cls}
+                          className="px-2.5 py-0.5 rounded-full bg-cyan-500/10 border border-cyan-400/30 text-cyan-200 font-mono"
+                        >
+                          {cls}: {count}
+                        </span>
+                      ))}
+                    </div>
+
+                    <div className="max-h-44 overflow-y-auto rounded-xl border border-slate-800/90 divide-y divide-slate-800/70 bg-slate-950/50">
+                      {detections.map((det, idx) => {
+                        const colors = getDetectionColors(det.class_name);
+                        return (
+                          <div key={det.id || idx} className="px-3.5 py-2 flex items-center justify-between text-xs font-mono">
+                            <span className="flex items-center gap-2">
+                              <span className={`w-2 h-2 rounded-full ${colors.bg}`} />
+                              <span className="text-slate-300">{det.id || `DET-${idx + 1}`}</span>
+                              <span className="text-white font-semibold">{det.class_name}</span>
+                            </span>
+                            <span className="text-cyan-300 font-semibold">
+                              {(Number(det.confidence || 0) * 100).toFixed(1)}%
+                            </span>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
+                {/* Action Buttons */}
+                <div className="flex flex-wrap gap-2.5 pt-2">
+                  <button
+                    type="button"
+                    onClick={() => downloadAnnotatedImage(previewUrl, analysisResult)}
+                    className="px-3.5 py-2 rounded-lg border border-cyan-400/40 bg-cyan-500/10 hover:bg-cyan-500/20 text-cyan-200 text-xs font-semibold flex items-center gap-1.5 transition-colors"
+                  >
+                    <Download className="w-3.5 h-3.5" />
+                    <span>Download Annotated Image</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleDownloadJson}
+                    className="px-3.5 py-2 rounded-lg border border-slate-700 bg-slate-900 hover:bg-slate-800 text-slate-200 text-xs font-semibold flex items-center gap-1.5 transition-colors"
+                  >
+                    <FileJson className="w-3.5 h-3.5 text-teal-400" />
+                    <span>Download JSON</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleClearImage}
+                    className="px-3.5 py-2 rounded-lg border border-slate-700 bg-slate-900 hover:bg-slate-800 text-slate-200 text-xs font-semibold flex items-center gap-1.5 transition-colors"
+                  >
+                    <RefreshCw className="w-3.5 h-3.5" />
+                    <span>Run Another Detection</span>
+                  </button>
+                  {onCompareWithOtherModel && selectedFile && (
+                    <button
+                      type="button"
+                      onClick={() => onCompareWithOtherModel({
+                        file: selectedFile,
+                        previewDataUrl,
+                        confidenceThreshold,
+                        iouThreshold,
+                      })}
+                      className="px-3.5 py-2 rounded-lg border border-teal-400/40 bg-teal-500/10 hover:bg-teal-500/20 text-teal-200 text-xs font-semibold flex items-center gap-1.5 transition-colors"
+                    >
+                      <GitCompare className="w-3.5 h-3.5" />
+                      <span>Compare Using Other Model</span>
+                    </button>
+                  )}
                 </div>
               </div>
             )}
-          </div>
-        </section>
-      )}
-
-      {analysisResult && (
-        <section className="space-y-3">
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 text-xs font-mono-data">
-            <Metric label="Model" value={analysisResult.model_name} />
-            <Metric label="Image" value={analysisResult.filename} detail={`${analysisResult.image_size.width} × ${analysisResult.image_size.height}px`} />
-            <Metric label="Detections" value={String(analysisResult.detections.length)} detail={analysisResult.detections.length ? 'Returned by backend' : 'No objects above the selected threshold'} />
-            <Metric label="Inference" value={`${analysisResult.inference_time_ms} ms`} detail={analysisResult.device ? `Device: ${analysisResult.device}` : 'Device not reported'} />
-          </div>
-
-          <div className="hud-panel rounded-xl p-4 border border-sonar-border space-y-3">
-            <div className="flex items-center justify-between border-b border-sonar-border pb-2">
-              <span className="font-tech text-xs font-bold text-white tracking-wider">PREDICTION RESULTS</span>
-              <span className={`text-[10px] font-mono-data border-l-2 pl-2 ${modelAccent[analysisResult.model_id] || 'border-sonar-cyan text-sonar-cyan'}`}>{analysisResult.model_name}</span>
-            </div>
-            {analysisResult.detections.length === 0 ? (
-              <div className="rounded-lg bg-slate-950/60 p-4 text-sm text-slate-300 flex items-center gap-2">
-                <CheckCircle2 className="w-4 h-4 text-emerald-400" />
-                No detections for this image at the selected confidence and IoU thresholds.
-              </div>
-            ) : (
-              <div className="overflow-x-auto">
-                <table className="w-full text-xs font-mono-data text-left">
-                  <thead>
-                    <tr className="text-slate-400 border-b border-slate-800">
-                      <th className="py-2 pr-3">ID</th>
-                      <th className="py-2 pr-3">CLASS</th>
-                      <th className="py-2 pr-3">CONFIDENCE</th>
-                      <th className="py-2">BOX [x1, y1, x2, y2]</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-800/60">
-                    {analysisResult.detections.map((detection) => (
-                      <tr key={detection.id}>
-                        <td className="py-2.5 pr-3 text-slate-400">{detection.id}</td>
-                        <td className={`py-2.5 pr-3 font-semibold ${selectedModelId === 'crab_pot' ? 'text-amber-300' : 'text-cyan-300'}`}>{detection.class_name}</td>
-                        <td className="py-2.5 pr-3 text-emerald-300">{(detection.confidence * 100).toFixed(1)}%</td>
-                        <td className="py-2.5 text-slate-300">
-                          {detection.bbox.x1.toFixed(1)}, {detection.bbox.y1.toFixed(1)}, {detection.bbox.x2.toFixed(1)}, {detection.bbox.y2.toFixed(1)}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </div>
-        </section>
-      )}
-    </div>
-  );
-}
-
-function ImagePanel({ title, imageUrl, fileName }) {
-  return (
-    <div className="hud-panel rounded-xl overflow-hidden border border-sonar-border">
-      <div className="px-4 py-2 bg-sonar-navy/90 border-b border-sonar-border flex items-center justify-between text-xs">
-        <span className="font-tech font-bold text-slate-200">{title}</span>
-        <span className="text-[10px] text-slate-500 font-mono-data truncate ml-3">{fileName}</span>
+          </section>
+        </div>
       </div>
-      <div className="p-3 bg-[#02070e] min-h-[280px] flex items-center justify-center">
-        <img src={imageUrl} alt="Selected sonar image" className="block max-w-full max-h-[520px] w-auto h-auto rounded" />
-      </div>
-    </div>
-  );
-}
-
-function Metric({ label, value, detail }) {
-  return (
-    <div className="hud-panel rounded-lg p-3 border border-sonar-border min-w-0">
-      <div className="text-[10px] text-slate-400 uppercase">{label}</div>
-      <div className="text-sm font-bold text-white mt-1 truncate" title={value}>{value}</div>
-      {detail && <div className="text-[10px] text-slate-500 mt-1">{detail}</div>}
     </div>
   );
 }

@@ -84,14 +84,18 @@ class InferenceManagerTests(unittest.TestCase):
         pipeline = get_model_config("pipeline")
         self.assertEqual(
             crab.checkpoint,
-            "runs/detect/training_results/ghostvision_yolo_baseline/weights/best.pt",
+            "runs/phase_8_60/crab_pot_v3/weights/best.pt",
         )
+        self.assertEqual(crab.name, "GhostVision Crab-Pot Detector")
+        self.assertTrue(crab.resolve_checkpoint().is_file())
         self.assertEqual(crab.class_names, ("Crab-Pot",))
-        self.assertEqual(crab.image_size, 512)
+        self.assertEqual(crab.image_size, 640)
         self.assertEqual(
             pipeline.checkpoint,
             "runs/detect/runs/detect/subpipe_pipeline_baseline/weights/best.pt",
         )
+        self.assertEqual(pipeline.name, "SubPipeMiniSSS Pipeline Detector")
+        self.assertTrue(pipeline.resolve_checkpoint().is_file())
         self.assertEqual(pipeline.class_names, ("Pipeline",))
         self.assertEqual(pipeline.image_size, 640)
         self.assertEqual(set(MODEL_REGISTRY), {"crab_pot", "pipeline"})

@@ -1,5 +1,31 @@
 export const MAX_UPLOAD_BYTES = 15 * 1024 * 1024;
 
+export function resetInference(sequence, { setAnalysisResult, setAnalysisError, setIsAnalyzing }) {
+  sequence.current += 1;
+  setAnalysisResult(null);
+  setAnalysisError('');
+  setIsAnalyzing(false);
+}
+
+export async function runInference(sequence, file, options, predict, {
+  setAnalysisResult, setAnalysisError, setIsAnalyzing,
+}) {
+  const requestId = ++sequence.current;
+  setIsAnalyzing(true);
+  setAnalysisError('');
+  setAnalysisResult(null);
+  try {
+    const result = await predict(file, options);
+    if (requestId === sequence.current) setAnalysisResult(result);
+  } catch (error) {
+    if (requestId === sequence.current) {
+      setAnalysisError(error.message || 'Prediction failed. Check the backend and try again.');
+    }
+  } finally {
+    if (requestId === sequence.current) setIsAnalyzing(false);
+  }
+}
+
 const ALLOWED_IMAGE_EXTENSIONS = new Set(['png', 'jpg', 'jpeg', 'bmp', 'webp']);
 
 export function validateImageFile(file) {

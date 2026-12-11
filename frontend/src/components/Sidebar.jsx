@@ -1,19 +1,166 @@
 import React from 'react';
-import { LayoutGrid, Radar, Crosshair, LineChart, Workflow, Database, Sliders, Wifi } from 'lucide-react';
-export const NAV_ITEMS=[
- {id:'overview',label:'Overview',icon:LayoutGrid,tag:'00'},{id:'analysis',label:'Sonar Analysis',icon:Radar,tag:'01'},{id:'results',label:'Detection Results',icon:Crosshair,tag:'02'},{id:'evaluation',label:'Model Evaluation',icon:LineChart,tag:'03'},{id:'workflow',label:'System Workflow',icon:Workflow,tag:'04'},{id:'dataset',label:'Dataset Information',icon:Database,tag:'05'},{id:'settings',label:'Settings & API',icon:Sliders,tag:'06'},
+import {
+  BookOpen,
+  Cpu,
+  GitCompare,
+  History,
+  LayoutDashboard,
+  Radar,
+  Wifi,
+  X,
+} from 'lucide-react';
+
+export const NAV_ITEMS = [
+  { id: 'overview', label: 'Overview', icon: LayoutDashboard },
+  { id: 'analysis', label: 'Sonar Detection', icon: Radar },
+  { id: 'compare', label: 'Model Comparison', icon: GitCompare },
+  { id: 'history', label: 'Detection History', icon: History },
+  { id: 'about', label: 'About Project', icon: BookOpen },
 ];
-export default function Sidebar({activeTab,setActiveTab,backendStatus}) {
- const backendConnected=Boolean(backendStatus?.online);
- const activeModel=backendStatus?.modelLoaded?backendStatus.details?.models?.find(model=>model.model_id===backendStatus.activeModelId):null;
- const managerLabel=backendStatus?.managerReady?(backendStatus.modelLoaded?'CHECKPOINT LOADED':'MANAGER READY · NO CHECKPOINT LOADED'):'MODEL MANAGER UNAVAILABLE';
- return <aside className="w-64 flex-shrink-0 hud-panel border-r border-sonar-border flex flex-col justify-between p-3.5 z-20 h-full overflow-y-auto">
-  <div className="space-y-4"><div className="px-2 pt-1"><div className="text-[10px] font-mono-data uppercase tracking-widest text-slate-400">OPERATIONAL UNITS</div><div className="text-xs font-medium text-sonar-cyan/70 font-mono-data">SUBSEA SUITE // V1.2.4</div></div>
-   <nav className="space-y-1.5" aria-label="Operational navigation">{NAV_ITEMS.map(item=>{const Icon=item.icon;const isActive=activeTab===item.id;return <button key={item.id} onClick={()=>setActiveTab(item.id)} className={'w-full flex items-center justify-between px-3 py-2.5 rounded-lg text-xs font-tech font-medium transition-all group '+(isActive?'bg-sonar-cyan text-slate-950 shadow-glow-cyan font-bold':'text-slate-300 hover:text-white hover:bg-slate-800/60')}><div className="flex items-center gap-3"><Icon className={'w-4 h-4 transition-colors '+(isActive?'text-slate-950 stroke-[2.5]':'text-sonar-cyan/70 group-hover:text-sonar-cyan')}/><span className="tracking-wide text-left">{item.label}</span></div><span className={'text-[10px] font-mono-data px-1.5 py-0.5 rounded '+(isActive?'bg-slate-900/40 text-slate-950 font-bold':'text-slate-500 group-hover:text-slate-300')}>{item.tag}</span></button>;})}</nav>
-   <div className="p-3 rounded-lg border border-sonar-border bg-slate-950/60 flex flex-col items-center"><div className="relative w-28 h-28 rounded-full border border-sonar-cyan/30 flex items-center justify-center overflow-hidden"><div className="absolute inset-2 rounded-full border border-sonar-cyan/20"/><div className="absolute inset-5 rounded-full border border-sonar-cyan/20"/><div className="absolute inset-8 rounded-full border border-sonar-cyan/15"/><div className="absolute w-full h-[1px] bg-sonar-cyan/25"/><div className="absolute h-full w-[1px] bg-sonar-cyan/25"/><div className="absolute inset-0 origin-center animate-radar-sweep pointer-events-none" style={{background:'conic-gradient(from 0deg, rgba(0,242,254,0.35) 0deg, rgba(0,242,254,0.05) 45deg, transparent 60deg)'}}/><span className="absolute top-6 right-8 w-1.5 h-1.5 rounded-full bg-sonar-cyan shadow-glow-cyan animate-ping-slow"/><span className="absolute bottom-7 left-7 w-1.5 h-1.5 rounded-full bg-amber-400 animate-pulse"/><div className="z-10 text-[9px] font-mono-data text-sonar-cyan/90 bg-slate-950/80 px-1 rounded">DECORATIVE RADAR</div></div><div className="mt-2 text-center text-[10px] font-mono-data text-slate-400">{managerLabel}</div></div>
-  </div>
-  <div className="p-3 rounded-lg border border-sonar-border bg-sonar-panel space-y-2 text-[11px] font-mono-data"><div className="flex items-center justify-between"><span className="text-slate-400 flex items-center gap-1.5"><Wifi className="w-3.5 h-3.5 text-sonar-teal"/> API LINK</span><span className={'flex items-center gap-1 font-bold '+(backendConnected?'text-emerald-400':'text-amber-400')}><span className={'w-2 h-2 rounded-full '+(backendConnected?'bg-emerald-400':'bg-amber-400')}/>{backendConnected?'CONNECTED':'OFFLINE'}</span></div>
-   <div className="border-t border-slate-800 pt-2 space-y-1"><div className="flex justify-between text-slate-300"><span className="text-slate-500">Model:</span><span className="text-sonar-cyan font-semibold text-right">{activeModel?.model_name||(backendStatus?.modelLoaded?backendStatus.activeModelId:'NONE LOADED')}</span></div><div className="flex justify-between text-slate-300"><span className="text-slate-500">Device:</span><span className="text-amber-400 font-semibold">{backendStatus?.device||'IDLE'}</span></div></div><div className="text-[10px] text-slate-500 leading-tight pt-1">Live API and registered model status</div>
-  </div>
- </aside>;
+
+export default function Sidebar({
+  activeTab,
+  setActiveTab,
+  backendStatus,
+  historyCount = 0,
+  mobileOpen = false,
+  onCloseMobile,
+}) {
+  const backendConnected = Boolean(backendStatus?.online);
+  const models = backendStatus?.details?.models || [];
+  const activeModel = backendStatus?.modelLoaded
+    ? models.find((m) => m.model_id === backendStatus.activeModelId)
+    : null;
+
+  const content = (
+    <aside className="w-64 flex-shrink-0 border-r border-cyan-500/20 bg-[#041120]/95 backdrop-blur-md flex flex-col justify-between p-4 h-full overflow-y-auto">
+      <div className="space-y-6">
+        <div className="flex items-center justify-between px-1">
+          <div>
+            <div className="text-[11px] font-mono uppercase tracking-wider text-cyan-300/80">
+              Navigation
+            </div>
+            <div className="text-xs text-slate-400 mt-0.5">
+              YOLOv8 Sonar Suite
+            </div>
+          </div>
+          {onCloseMobile && (
+            <button
+              type="button"
+              onClick={onCloseMobile}
+              className="lg:hidden p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800/70"
+              aria-label="Close navigation"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          )}
+        </div>
+
+        <nav className="space-y-1.5" aria-label="Main navigation">
+          {NAV_ITEMS.map((item) => {
+            const Icon = item.icon;
+            const isActive = activeTab === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => {
+                  setActiveTab(item.id);
+                  if (onCloseMobile) onCloseMobile();
+                }}
+                className={`w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-sm font-medium transition-all ${
+                  isActive
+                    ? 'bg-cyan-400/15 text-cyan-300 border border-cyan-400/40 shadow-[0_0_20px_-8px_rgba(0,242,254,0.45)]'
+                    : 'text-slate-300 border border-transparent hover:text-white hover:bg-slate-800/55'
+                }`}
+              >
+                <span className="flex items-center gap-3">
+                  <Icon className={`w-4 h-4 ${isActive ? 'text-cyan-300' : 'text-slate-400'}`} />
+                  <span>{item.label}</span>
+                </span>
+                {item.id === 'history' && historyCount > 0 && (
+                  <span className="text-[11px] font-mono px-1.5 py-0.5 rounded-md bg-slate-800 text-cyan-300 border border-slate-700">
+                    {historyCount}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </nav>
+
+        <div className="rounded-xl border border-slate-800/90 bg-slate-950/60 p-3.5 space-y-2.5">
+          <div className="flex items-center justify-between text-xs">
+            <span className="text-slate-400 flex items-center gap-1.5 font-medium">
+              <Cpu className="w-3.5 h-3.5 text-teal-400" />
+              Registered Models
+            </span>
+            <span className="font-mono text-slate-300">
+              {backendConnected ? `${backendStatus?.details?.available_model_count ?? models.length}/${backendStatus?.details?.registered_model_count ?? models.length}` : '—'}
+            </span>
+          </div>
+          {models.length > 0 ? (
+            <div className="space-y-1.5">
+              {models.map((m) => (
+                <div
+                  key={m.model_id}
+                  className="flex items-center justify-between text-[11px] rounded-lg bg-slate-900/70 px-2.5 py-1.5 border border-slate-800/80"
+                >
+                  <span className="text-slate-200 truncate pr-2">{m.model_id}</span>
+                  <span className={m.checkpoint_available ? 'text-emerald-400 font-mono' : 'text-amber-400 font-mono'}>
+                    {m.checkpoint_available ? `${m.image_size}px` : 'Missing'}
+                  </span>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <p className="text-[11px] text-slate-500">
+              {backendConnected ? 'No models returned by /health.' : 'Connect FastAPI backend to inspect models.'}
+            </p>
+          )}
+        </div>
+      </div>
+
+      <div className="rounded-xl border border-cyan-500/20 bg-slate-950/75 p-3.5 space-y-2 text-xs">
+        <div className="flex items-center justify-between">
+          <span className="text-slate-400 flex items-center gap-1.5">
+            <Wifi className="w-3.5 h-3.5 text-teal-400" />
+            API Status
+          </span>
+          <span className={`font-mono font-semibold ${backendConnected ? 'text-emerald-400' : 'text-amber-400'}`}>
+            {backendConnected ? 'ONLINE' : 'OFFLINE'}
+          </span>
+        </div>
+        <div className="border-t border-slate-800/90 pt-2 space-y-1 text-[11px] font-mono">
+          <div className="flex justify-between gap-2">
+            <span className="text-slate-500">Loaded:</span>
+            <span className="text-cyan-300 truncate text-right">
+              {activeModel?.model_name || (backendStatus?.modelLoaded ? backendStatus.activeModelId : 'Lazy (on first run)')}
+            </span>
+          </div>
+          <div className="flex justify-between gap-2">
+            <span className="text-slate-500">Device:</span>
+            <span className="text-slate-300 uppercase">
+              {backendStatus?.device || 'Idle'}
+            </span>
+          </div>
+        </div>
+      </div>
+    </aside>
+  );
+
+  return (
+    <>
+      <div className="hidden lg:block h-full">{content}</div>
+      {mobileOpen && (
+        <div className="fixed inset-0 z-50 lg:hidden flex">
+          <div
+            className="fixed inset-0 bg-slate-950/75 backdrop-blur-sm"
+            onClick={onCloseMobile}
+            aria-hidden="true"
+          />
+          <div className="relative z-10 h-full">{content}</div>
+        </div>
+      )}
+    </>
+  );
 }

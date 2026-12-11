@@ -75,7 +75,7 @@ class BackendApiTests(unittest.TestCase):
         self.assertEqual(models["crab_pot"]["dataset"], "GhostVision")
         self.assertEqual(models["crab_pot"]["task"], "detect")
         self.assertEqual(models["crab_pot"]["class_names"], ["Crab-Pot"])
-        self.assertEqual(models["crab_pot"]["image_size"], 512)
+        self.assertEqual(models["crab_pot"]["image_size"], 640)
         self.assertEqual(models["pipeline"]["dataset"], "SubPipeMiniSSS")
         self.assertEqual(models["pipeline"]["class_names"], ["Pipeline"])
         self.assertEqual(models["pipeline"]["image_size"], 640)

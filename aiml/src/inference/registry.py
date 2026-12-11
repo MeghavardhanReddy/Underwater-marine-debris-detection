@@ -34,12 +34,9 @@ MODEL_REGISTRY: Mapping[str, ModelConfig] = MappingProxyType(
         "crab_pot": ModelConfig(
             model_id="crab_pot",
             name="GhostVision Crab-Pot Detector",
-            checkpoint=(
-                "runs/detect/training_results/ghostvision_yolo_baseline/"
-                "weights/best.pt"
-            ),
+            checkpoint="runs/phase_8_60/crab_pot_v3/weights/best.pt",
             class_names=("Crab-Pot",),
-            image_size=512,
+            image_size=640,
             dataset="GhostVision",
         ),
         "pipeline": ModelConfig(

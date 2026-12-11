@@ -1,14 +1,78 @@
-import React, { useState, useEffect } from 'react';
-import { Radar, Clock, Upload, User, CheckCircle2, Edit3 } from 'lucide-react';
-export default function Header({onQuickUploadClick,backendStatus,userProfile={},onOpenProfileModal}) {
- const [utcTime,setUtcTime]=useState('');
- const displayName = !userProfile.name || userProfile.name === 'Lead Hydrographer' ? 'User' : userProfile.name;
- const displayRole = !userProfile.role || userProfile.role === 'R&D Mission Lead' ? 'Profile' : userProfile.role;
- useEffect(()=>{const updateTime=()=>{const now=new Date();const h=String(now.getUTCHours()).padStart(2,'0');const m=String(now.getUTCMinutes()).padStart(2,'0');const s=String(now.getUTCSeconds()).padStart(2,'0');const ms=String(now.getUTCMilliseconds()).padStart(3,'0');setUtcTime(h+':'+m+':'+s+'.'+ms+' UTC');};updateTime();const interval=setInterval(updateTime,100);return()=>clearInterval(interval);},[]);
- return <header className="flex-shrink-0 w-full z-40 hud-panel border-b border-sonar-border px-4 py-2.5 flex items-center justify-between gap-4">
-  <div className="flex items-center gap-3"><div className="relative w-10 h-10 rounded-lg border border-sonar-cyan/40 bg-sonar-navy/80 flex items-center justify-center shadow-glow-cyan"><Radar className="w-6 h-6 text-sonar-cyan animate-pulse-subtle"/><div className="absolute inset-0 rounded-lg border border-sonar-cyan/20 animate-ping-slow"/></div><div><span className="font-tech text-xl font-bold tracking-wider text-white">MARINE AI</span><div className="text-[11px] font-mono-data tracking-widest text-slate-400">TWO-MODEL SSS IMAGE DETECTION</div></div></div>
-  <div className="hidden xl:flex items-center gap-2.5"><div className="hud-badge px-2.5 py-1 rounded text-xs flex items-center gap-2 font-mono-data"><Clock className="w-3.5 h-3.5 text-sonar-teal"/><span className="text-slate-300">UTC:</span><span className="text-sonar-teal font-semibold tabular-nums">{utcTime}</span></div><div className="px-2 py-1 rounded text-xs flex items-center gap-1.5 font-mono-data border border-slate-700 bg-slate-900/60">{backendStatus?.online?<><CheckCircle2 className="w-3.5 h-3.5 text-emerald-400"/><span className="text-emerald-400">FastAPI Online</span></>:<><span className="w-2 h-2 rounded-full bg-amber-400 animate-ping-slow"/><span className="text-amber-300">Backend Offline</span></>}</div></div>
-  <div className="flex items-center gap-3"><button onClick={onQuickUploadClick} className="px-3.5 py-1.5 rounded-md bg-sonar-cyan text-slate-950 font-tech font-bold text-xs tracking-wider flex items-center gap-2 hover:bg-cyan-300 transition-colors shadow-glow-cyan active:scale-95"><Upload className="w-3.5 h-3.5 stroke-[2.5]"/><span>Upload Sonar Image</span></button>
-   <button onClick={onOpenProfileModal} title="Edit profile" className="hidden md:flex items-center gap-2.5 pl-3 border-l border-sonar-border hover:bg-slate-800/40 px-2 py-1 rounded-lg transition-colors group"><div className="text-right"><div className="text-xs font-semibold text-slate-200 group-hover:text-white flex items-center justify-end gap-1"><span>{displayName}</span><Edit3 className="w-3 h-3 text-slate-500 group-hover:text-sonar-cyan opacity-0 group-hover:opacity-100 transition-opacity"/></div><div className="text-[10px] font-mono-data text-sonar-cyan">{displayRole}</div></div><div className="w-8 h-8 rounded-full border border-sonar-cyan/40 bg-cyan-950/60 flex items-center justify-center text-sonar-cyan overflow-hidden group-hover:border-sonar-cyan">{userProfile.avatarUrl?<img src={userProfile.avatarUrl} alt="Avatar" className="w-full h-full object-cover"/>:<User className="w-4 h-4"/>}</div></button></div>
- </header>;
+import React from 'react';
+import { CheckCircle2, Menu, Radar, Upload } from 'lucide-react';
+
+export default function Header({
+  onQuickUploadClick,
+  backendStatus,
+  onToggleMobileNav,
+}) {
+  const online = Boolean(backendStatus?.online);
+  const loadedModel = backendStatus?.modelLoaded
+    ? backendStatus?.details?.models?.find((m) => m.model_id === backendStatus.activeModelId)?.model_name
+      || backendStatus.activeModelId
+    : null;
+
+  return (
+    <header className="flex-shrink-0 w-full z-40 border-b border-cyan-500/20 bg-[#04101f]/95 backdrop-blur-md px-4 lg:px-6 py-3 flex items-center justify-between gap-4">
+      <div className="flex items-center gap-3">
+        <button
+          type="button"
+          onClick={onToggleMobileNav}
+          className="lg:hidden p-2 rounded-lg border border-slate-700/80 bg-slate-900/70 text-slate-200 hover:border-cyan-400/50 hover:text-cyan-300 transition-colors"
+          aria-label="Toggle navigation"
+        >
+          <Menu className="w-5 h-5" />
+        </button>
+
+        <div className="w-10 h-10 rounded-xl border border-cyan-400/35 bg-gradient-to-br from-cyan-500/20 to-teal-500/10 flex items-center justify-center shadow-[0_0_20px_-6px_rgba(0,242,254,0.45)]">
+          <Radar className="w-5 h-5 text-cyan-300" />
+        </div>
+
+        <div>
+          <div className="flex items-center gap-2">
+            <h1 className="text-base sm:text-lg font-semibold tracking-tight text-white">
+              Subsea Sonar AI
+            </h1>
+            <span className="hidden sm:inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-mono font-medium bg-cyan-500/10 text-cyan-300 border border-cyan-400/25">
+              SIH 26057
+            </span>
+          </div>
+          <p className="text-xs text-slate-400 hidden sm:block">
+            Underwater Marine Debris &amp; Anomaly Detection · Side-Scan Sonar
+          </p>
+        </div>
+      </div>
+
+      <div className="flex items-center gap-2.5 sm:gap-3">
+        <div
+          className={`hidden md:flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-mono border ${
+            online
+              ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300'
+              : 'border-amber-500/30 bg-amber-500/10 text-amber-300'
+          }`}
+        >
+          {online ? (
+            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
+          ) : (
+            <span className="w-2 h-2 rounded-full bg-amber-400" />
+          )}
+          <span>{online ? 'FastAPI Connected' : 'Backend Offline'}</span>
+          {online && loadedModel && (
+            <span className="text-slate-400 border-l border-slate-700 pl-2">
+              Active: <span className="text-cyan-300">{loadedModel}</span>
+            </span>
+          )}
+        </div>
+
+        <button
+          type="button"
+          onClick={onQuickUploadClick}
+          className="px-3.5 py-2 rounded-lg bg-cyan-400 hover:bg-cyan-300 text-slate-950 font-semibold text-xs flex items-center gap-2 transition-all shadow-[0_0_20px_-5px_rgba(0,242,254,0.5)] active:scale-[0.98]"
+        >
+          <Upload className="w-3.5 h-3.5 stroke-[2.5]" />
+          <span>Run Detection</span>
+        </button>
+      </div>
+    </header>
+  );
 }

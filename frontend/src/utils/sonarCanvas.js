@@ -17,6 +17,8 @@ export function renderSonarWaterfall(canvas, options = {}) {
     claheActive = false,
     showBoundingBoxes = true,
     selectedDetectionId = 'DET-01',
+    detections = [],
+    zoom = 1,
   } = options;
 
   // Clear
