@@ -40,7 +40,11 @@ EXPECTED_PIL_FORMAT = {
     ".bmp": "BMP",
     ".webp": "WEBP",
 }
-DEFAULT_CORS_ORIGINS = ("http://localhost:5173", "http://localhost:5174")
+DEFAULT_CORS_ORIGINS = (
+    "http://localhost:5173",
+    "http://127.0.0.1:5173",
+    "http://localhost:5174",
+)
 EXTRA_CORS_ORIGINS = tuple(
     origin.strip()
     for origin in os.getenv("BACKEND_CORS_ORIGINS", "").split(",")

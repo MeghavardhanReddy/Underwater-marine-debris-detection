@@ -111,6 +111,7 @@ export default function App() {
               )}
               {activeTab === 'compare' && (
                 <ModelComparison
+                  key={comparisonSeed?.id || 'empty'}
                   initialSeed={comparisonSeed}
                   onRecordDetection={handleRecordDetection}
                 />

@@ -32,32 +32,33 @@ predictions/*
 *.pkl
 *.joblib
 
-# Training output
+# Training & experiment outputs
 runs/
 outputs/
+experiments/
 
-# IDE
+# IDE & OS clutter
 .vscode/
 .idea/
-
-# OS
 .DS_Store
 Thumbs.db
+desktop.ini
 
-# Node
+# Node & frontend build/cache artifacts
 node_modules/
 frontend/dist/
+frontend/.phase5-incomplete/
+frontend/.phase5-staging/
+frontend/.npm-cache/
+.cache/
 
-# Django
+# Django / DB leftovers
 backend/db.sqlite3
 backend/staticfiles/
 
-# AIML datasets
+# AIML datasets & generated outputs
 aiml/datasets/
-
-# AIML generated outputs
 aiml/models/
-aiml/outputs/*
-!aiml/outputs/evaluation/
-!aiml/outputs/evaluation/*
+aiml/outputs/
 aiml/runs/
+*.log

@@ -14,10 +14,10 @@ import { MAX_UPLOAD_BYTES, validateImageFile } from '../utils/inferenceDisplay';
 export default function ModelComparison({ initialSeed = null, onRecordDetection }) {
   const [models, setModels] = useState([]);
   const [modelsError, setModelsError] = useState('');
-  const [selectedFile, setSelectedFile] = useState(null);
-  const [previewUrl, setPreviewUrl] = useState('');
-  const [confidenceThreshold, setConfidenceThreshold] = useState(0.25);
-  const [iouThreshold, setIouThreshold] = useState(0.45);
+  const [selectedFile, setSelectedFile] = useState(() => initialSeed?.file || null);
+  const [previewUrl, setPreviewUrl] = useState(() => (initialSeed?.file ? URL.createObjectURL(initialSeed.file) : ''));
+  const [confidenceThreshold, setConfidenceThreshold] = useState(() => initialSeed?.confidenceThreshold ?? 0.25);
+  const [iouThreshold, setIouThreshold] = useState(() => initialSeed?.iouThreshold ?? 0.45);
 
   const [isComparing, setIsComparing] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
@@ -39,17 +39,6 @@ export default function ModelComparison({ initialSeed = null, onRecordDetection 
       cancelled = true;
     };
   }, []);
-
-  useEffect(() => {
-    if (!initialSeed?.file) return;
-    sequenceRef.current += 1;
-    setSelectedFile(initialSeed.file);
-    setPreviewUrl(URL.createObjectURL(initialSeed.file));
-    if (initialSeed.confidenceThreshold != null) setConfidenceThreshold(initialSeed.confidenceThreshold);
-    if (initialSeed.iouThreshold != null) setIouThreshold(initialSeed.iouThreshold);
-    setResultsByModel({});
-    setErrorMsg('');
-  }, [initialSeed]);
 
   useEffect(() => {
     if (!previewUrl) return undefined;

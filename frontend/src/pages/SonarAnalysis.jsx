@@ -12,7 +12,8 @@ import {
   Sliders,
   Trash2,
 } from 'lucide-react';
-import SonarImageViewer, { downloadAnnotatedImage, getDetectionColors } from '../components/SonarImageViewer';
+import SonarImageViewer from '../components/SonarImageViewer';
+import { downloadAnnotatedImage, getDetectionColors } from '../utils/sonarExport';
 import {
   checkBackendHealth,
   fetchAvailableModels,
@@ -66,7 +67,6 @@ export default function SonarAnalysis({ onRecordDetection, onCompareWithOtherMod
 
   useEffect(() => {
     let cancelled = false;
-    setModelsLoading(true);
     Promise.all([fetchAvailableModels(), checkBackendHealth()])
       .then(([availableModels, health]) => {
         if (cancelled) return;
@@ -203,7 +203,7 @@ export default function SonarAnalysis({ onRecordDetection, onCompareWithOtherMod
     URL.revokeObjectURL(url);
   };
 
-  const detections = analysisResult?.detections || [];
+  const detections = useMemo(() => analysisResult?.detections || [], [analysisResult]);
   const classBreakdown = useMemo(() => {
     const counts = {};
     detections.forEach((d) => {

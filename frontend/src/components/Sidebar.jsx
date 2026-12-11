@@ -10,7 +10,7 @@ import {
   X,
 } from 'lucide-react';
 
-export const NAV_ITEMS = [
+const NAV_ITEMS = [
   { id: 'overview', label: 'Overview', icon: LayoutDashboard },
   { id: 'analysis', label: 'Sonar Detection', icon: Radar },
   { id: 'compare', label: 'Model Comparison', icon: GitCompare },
