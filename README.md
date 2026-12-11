@@ -16,7 +16,7 @@ This application provides an inference-ready web dashboard for running two regis
 ## Teammate Quick Start (Windows PowerShell)
 
 ```powershell
-# 1. Clone and enter repository
+# 1. Clone and direct into repository
 git clone https://github.com/MeghavardhanReddy/Underwater-marine-debris-detection.git
 Set-Location .\Underwater-marine-debris-detection
 
